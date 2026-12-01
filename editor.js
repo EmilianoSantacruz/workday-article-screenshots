@@ -1,0 +1,918 @@
+'use strict';
+
+const toolHints = {
+  select: 'Click an annotation to select it, then drag to move it.',
+  crop: 'Drag to crop. Arrow keys fine-tune the corner, including while dragging.',
+  arrow: 'Drag from the start to the arrow tip.',
+  line: 'Drag to draw a straight line.',
+  ellipse: 'Drag to draw a circle. Hold Shift to draw an oval.',
+  oval: 'Drag to draw an oval.',
+  rectangle: 'Drag to draw a rectangle.',
+  'rounded-rectangle': 'Drag to draw a rounded rectangle.',
+  triangle: 'Drag to draw a triangle.',
+  diamond: 'Drag to draw a diamond.',
+  pen: 'Drag to draw freehand.',
+  highlight: 'Drag over the area you want to highlight.',
+  spotlight: 'Drag over the area to keep unchanged. Adjust the tone outside it.',
+  text: 'Click where you want to place the text.',
+  step: 'Click to add the next step number.',
+  redact: 'Drag to cover an area with an opaque block.',
+  erase: 'Drag over an item to replace it with the surrounding background.',
+  clone: 'Step 1 of 2 · Drag over the part of the screenshot you want to copy.',
+  pixelate: 'Drag over an area to pixelate it.',
+  blur: 'Drag over an area to blur it.',
+};
+
+const imageSizeError = 'Use up to 36 megapixels, with a maximum of 16,384 pixels on either side.';
+const workdayBorder = Object.freeze({ thickness: 4, color: '#c0c0c0', radius: 1 });
+const defaultRed = '#ff0000';
+const loupeScales = [3, 5, 7, 9, 11, 15, 21, 31, 41];
+
+class CaptureEditor {
+  constructor(canvas, stage, onChange, requestText, report) {
+    this.canvas = canvas;
+    this.stage = stage;
+    this.onChange = onChange;
+    this.requestText = requestText;
+    this.report = report;
+    this.tool = 'ellipse';
+    this.colors = { regular: defaultRed, highlight: defaultRed };
+    this.width = 6;
+    this.filled = false;
+    this.spotlightShape = 'rectangle';
+    this.spotlightTone = -60;
+    this.zoom = 'fit';
+    this.position = 0;
+    this.frame = 0;
+    this.draft = null;
+    this.magnifier = new CropMagnifier(document.getElementById('crop-loupe'));
+    this.revisions = [{ operations: [], border: null }];
+    this.savedRevision = this.revision;
+    this.nextId = 0;
+    this.loupeLevel = loupeScales.indexOf(11);
+    this.loupeScroll = 0;
+    new ResizeObserver(() => {
+      this.fit();
+      this.queueRender();
+    }).observe(stage);
+    canvas.addEventListener('pointerdown', (event) => this.start(event));
+    canvas.addEventListener('pointermove', (event) => this.move(event));
+    canvas.addEventListener('pointerup', (event) => this.finish(event));
+    canvas.addEventListener('pointercancel', () => this.cancel());
+    canvas.addEventListener('lostpointercapture', () => this.cancel());
+    canvas.addEventListener('pointerleave', () => {
+      this.hover = null;
+      this.loupeScroll = 0;
+      this.queueRender(true);
+    });
+    stage.addEventListener('scroll', () => {
+      if (this.tool !== 'crop') return;
+      if (this.hover && !this.cropCursor) {
+        const { x, y } = this.hover;
+        this.hover.point = this.point({ clientX: x, clientY: y });
+      }
+      this.queueRender(true);
+    });
+    canvas.addEventListener('wheel', (event) => this.zoomLoupe(event), { passive: false });
+    canvas.addEventListener('gesturestart', (event) => {
+      if (this.tool !== 'crop') return;
+      event.preventDefault();
+      this.loupeGesture = loupeScales[this.loupeLevel];
+    }, { passive: false });
+    canvas.addEventListener('gesturechange', (event) => {
+      if (!this.loupeGesture || this.tool !== 'crop') return;
+      event.preventDefault();
+      const scale = Math.max(loupeScales[0], this.loupeGesture * event.scale);
+      const closest = loupeScales.reduce((best, next) => Math.abs(Math.log(next / scale)) < Math.abs(Math.log(best / scale)) ? next : best);
+      this.loupeLevel = loupeScales.indexOf(closest);
+      this.queueRender(true);
+    }, { passive: false });
+    canvas.addEventListener('gestureend', (event) => {
+      if (!this.loupeGesture) return;
+      event.preventDefault();
+      this.loupeGesture = null;
+    }, { passive: false });
+  }
+
+  get revision() { return this.revisions[this.position]; }
+  get changed() { return this.revision !== this.savedRevision; }
+  get operations() { return this.revision.operations; }
+  get border() { return this.revision.border; }
+  get inset() { return this.border?.thickness || 0; }
+  get selected() { return this.operations.find((operation) => operation.id === this.selectedId && operation.id !== undefined); }
+  get contentSize() { return this.operations.findLast((operation) => operation.size)?.size || this.original; }
+  get bounds() {
+    const { width, height } = this.contentSize;
+    return { width: width + this.inset * 2, height: height + this.inset * 2 };
+  }
+
+  colorFor(tool) { return this.colors[tool === 'highlight' ? 'highlight' : 'regular']; }
+  get hint() {
+    if (this.selected) return 'Drag to move. Drag a handle to resize.';
+    if (this.tool === 'crop' && this.cropAnchor) return 'Move the second corner with the arrow keys. Press Enter to crop.';
+    if (this.tool === 'clone' && this.cloneSource) return 'Step 2 of 2 · Move the preview, then click to place the copy.';
+    return toolHints[this.tool];
+  }
+
+  load(image, name, tool) {
+    const width = image.naturalWidth || image.videoWidth || image.width;
+    const height = image.naturalHeight || image.videoHeight || image.height;
+    if (!validImageSize(width, height)) throw new Error('Invalid image size. ' + imageSizeError);
+    this.image = image;
+    this.name = name;
+    this.original = { width, height };
+    this.revisions = [{ operations: [], border: null }];
+    this.savedRevision = this.revisions[0];
+    this.position = 0;
+    this.zoom = 'fit';
+    this.colors = { regular: defaultRed, highlight: defaultRed };
+    this.width = 6;
+    this.filled = false;
+    this.frameCache = null;
+    this.select(tool);
+  }
+
+  select(tool) {
+    this.draft = null;
+    this.selectedId = undefined;
+    this.cloneSource = null;
+    this.hover = null;
+    this.cropCursor = null;
+    this.cropAnchor = null;
+    this.loupeScroll = 0;
+    this.loupeGesture = null;
+    this.spotlightPreview = null;
+    this.canvas.style.cursor = '';
+    this.tool = tool;
+    this.update();
+  }
+
+  deselect() {
+    this.draft = null;
+    this.selectedId = undefined;
+    this.spotlightPreview = null;
+    this.canvas.style.cursor = '';
+    this.update();
+  }
+
+  commit(revision) {
+    this.draft = null;
+    this.cropAnchor = null;
+    this.cropCursor = null;
+    this.spotlightPreview = null;
+    this.revisions.splice(this.position + 1, this.revisions.length, revision);
+    this.position++;
+    this.update();
+  }
+
+  append(operation) {
+    if (operation.size) this.cloneSource = null;
+    this.commit({ ...this.revision, operations: [...this.operations, operation] });
+  }
+
+  addAnnotation(operation) {
+    operation.id = ++this.nextId;
+    this.selectedId = operation.id;
+    this.append(operation);
+  }
+
+  addImage(image, center, clone = false) {
+    const size = imageSize(image);
+    if (!validImageSize(size.width, size.height)) throw new Error('Invalid image size. ' + imageSizeError);
+    const scale = Math.min(1, this.contentSize.width / size.width, this.contentSize.height / size.height);
+    const width = Math.max(1, Math.round(size.width * scale));
+    const height = Math.max(1, Math.round(size.height * scale));
+    const x = Math.round(Math.max(0, Math.min(this.contentSize.width - width, center.x - width / 2)));
+    const y = Math.round(Math.max(0, Math.min(this.contentSize.height - height, center.y - height / 2)));
+    this.tool = 'select';
+    this.cloneSource = null;
+    this.addAnnotation({ tool: 'image', image, clone, box: { x, y, width, height }, start: { x, y } });
+  }
+
+  enlargeClone() {
+    const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
+    if (!layer?.operation.clone) return;
+    const { operation, inverse } = layer;
+    const { x, y, width, height } = operation.box;
+    const max = inverse.transformPoint({ x: this.contentSize.width, y: this.contentSize.height });
+    const min = inverse.transformPoint({ x: 0, y: 0 });
+    const size = imageSize(operation.image);
+    const ratio = Math.min(2, Math.abs(max.x - min.x) / size.width, Math.abs(max.y - min.y) / size.height);
+    const nextWidth = size.width * ratio;
+    const nextHeight = size.height * ratio;
+    const left = Math.max(Math.min(min.x, max.x), Math.min(x + (width - nextWidth) / 2, Math.max(min.x, max.x) - nextWidth));
+    const top = Math.max(Math.min(min.y, max.y), Math.min(y + (height - nextHeight) / 2, Math.max(min.y, max.y) - nextHeight));
+    this.editAnnotation(operation.id, { start: { x: left, y: top }, box: { x: left, y: top, width: nextWidth, height: nextHeight } });
+  }
+
+  editAnnotation(id, changes) {
+    const index = this.operations.findIndex((operation) => operation.id === id);
+    if (index < 0) return;
+    const operation = this.operations[index];
+    if (Object.keys(changes).every((key) => operation[key] === changes[key])) return;
+    this.commit({ ...this.revision, operations: this.operations.with(index, { ...operation, ...changes }) });
+  }
+
+  deleteSelected() {
+    if (!this.selected) return;
+    const id = this.selectedId;
+    this.selectedId = undefined;
+    this.commit({ ...this.revision, operations: this.operations.filter((operation) => operation.id !== id) });
+  }
+
+  setStyle(key, value) {
+    const operation = this.selected;
+    if (operation) {
+      this.editAnnotation(operation.id, { [key]: value });
+    } else if (key === 'color') {
+      this.colors[this.tool === 'highlight' ? 'highlight' : 'regular'] = value;
+    } else if (key === 'width') {
+      this.width = value;
+    } else {
+      this.filled = value;
+    }
+  }
+
+  setSpotlight(key, value) {
+    if (this.spotlightPreview) {
+      this.spotlightPreview = null;
+      this.queueRender();
+    }
+    if (this.selected?.tool === 'spotlight') {
+      this.editAnnotation(this.selectedId, { [key]: value });
+    } else if (key === 'shape') {
+      this.spotlightShape = value;
+      this.update();
+    } else {
+      this.spotlightTone = value;
+      this.update();
+    }
+  }
+
+  previewSpotlightTone(tone) {
+    if (this.selected?.tool !== 'spotlight') return;
+    this.spotlightPreview = { id: this.selectedId, tone };
+    this.queueRender();
+  }
+
+  setBorder(thickness, color, radius = this.border?.radius || 0) {
+    const { width, height } = this.contentSize;
+    if (!Number.isInteger(thickness) || thickness < 0 || thickness > 512
+      || !validImageSize(width + 2 * thickness, height + 2 * thickness)) {
+      throw new Error('Choose a smaller border. ' + imageSizeError);
+    }
+    if (!Number.isInteger(radius) || radius < 0 || radius > 512) throw new Error('Choose a corner radius from 0 to 512 px.');
+    if (this.inset === thickness && (!thickness || this.border.color === color && (this.border.radius || 0) === radius)) return;
+    this.commit({ ...this.revision, border: thickness ? { thickness, color, radius } : null });
+  }
+
+  applyWorkdayPreset() {
+    const before = this.contentSize;
+    const padding = workdayBorder.thickness * 2;
+    const width = 1000 - padding;
+    const height = Math.max(1, Math.round(before.height * width / before.width));
+    if (!validImageSize(1000, height + padding)) {
+      throw new Error('The proportional Workday preset is too tall for this image. ' + imageSizeError);
+    }
+    const operations = width === before.width ? this.operations : [...this.operations, {
+      tool: 'resize',
+      before,
+      size: { width, height },
+    }];
+    const { thickness, color, radius } = this.border || {};
+    if (operations === this.operations && thickness === workdayBorder.thickness && color === workdayBorder.color && radius === workdayBorder.radius) return;
+    this.cloneSource = null;
+    this.commit({ operations, border: workdayBorder });
+  }
+
+  resize(width, height) {
+    const size = { width: width - 2 * this.inset, height: height - 2 * this.inset };
+    if (!validImageSize(width, height) || !validImageSize(size.width, size.height)) {
+      throw new Error('Leave at least one image pixel between the borders. ' + imageSizeError);
+    }
+    if (width === this.bounds.width && height === this.bounds.height) return;
+    this.append({ tool: 'resize', size, before: this.contentSize });
+  }
+
+  transform(tool) {
+    const before = this.contentSize;
+    const size = tool === 'rotate' ? { width: before.height, height: before.width } : before;
+    this.append({ tool, before, size });
+  }
+
+  history(delta) {
+    const next = this.position + delta;
+    if (next < 0 || next >= this.revisions.length) return;
+    this.draft = null;
+    this.cropCursor = null;
+    this.cropAnchor = null;
+    this.spotlightPreview = null;
+    this.cloneSource = null;
+    this.position = next;
+    if (!this.selected) this.selectedId = undefined;
+    this.update();
+  }
+
+  update() {
+    this.onChange();
+    this.fit();
+    this.queueRender();
+  }
+
+  fit() {
+    if (!this.image) return;
+    const { width, height } = this.bounds;
+    this.scale = this.zoom === 'fit'
+      ? Math.max(0.01, Math.min(1, (this.stage.clientWidth - 40) / width, (this.stage.clientHeight - 40) / height))
+      : Number(this.zoom);
+    this.canvas.style.width = `${Math.max(1, Math.round(width * this.scale))}px`;
+    this.canvas.style.height = `${Math.max(1, Math.round(height * this.scale))}px`;
+  }
+
+  point(event) {
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: (event.clientX - rect.left) * this.bounds.width / rect.width - this.inset,
+      y: (event.clientY - rect.top) * this.bounds.height / rect.height - this.inset,
+    };
+  }
+
+  clamp(point) {
+    return { x: Math.max(0, Math.min(this.contentSize.width, point.x)), y: Math.max(0, Math.min(this.contentSize.height, point.y)) };
+  }
+
+  layers() {
+    let matrix = new DOMMatrix();
+    const layers = [];
+    for (let index = this.operations.length - 1; index >= 0; index--) {
+      const operation = this.operations[index];
+      if (operation.size) matrix = matrix.multiply(transformFor(operation));
+      else layers.push({ operation, index, matrix, inverse: matrix.inverse() });
+    }
+    return layers;
+  }
+
+  hit(point, id) {
+    const context = this.canvas.getContext('2d');
+    return this.layers().find(({ operation, inverse }) => {
+      if (id !== undefined && id !== operation.id) return false;
+      const originalPoint = inverse.transformPoint(point);
+      const tolerance = 6 / this.scale * Math.max(Math.hypot(inverse.a, inverse.b), Math.hypot(inverse.c, inverse.d));
+      return hitsAnnotation(context, operation, originalPoint, tolerance);
+    });
+  }
+
+  start(event) {
+    if (!this.image || event.button !== 0 || this.draft) return;
+    const point = this.point(event);
+    const { width, height } = this.contentSize;
+    if (point.x < 0 || point.y < 0 || point.x > width || point.y > height) {
+      this.deselect();
+      return;
+    }
+    if (this.tool === 'crop') {
+      this.cropCursor = null;
+      this.cropAnchor = null;
+      this.onChange();
+    }
+    if (this.selected || this.tool === 'select') {
+      const selectedLayer = this.selected && this.layers().find(({ operation }) => operation.id === this.selectedId);
+      const handle = selectedLayer && this.resizeHandle(selectedLayer, point);
+      const current = handle ? selectedLayer : this.selected && this.hit(point, this.selectedId);
+      const layer = current || (this.tool === 'select' && this.hit(point));
+      if (layer) {
+        const rect = this.canvas.getBoundingClientRect();
+        const scale = { x: this.bounds.width / rect.width, y: this.bounds.height / rect.height };
+        this.selectedId = layer.operation.id;
+        this.canvas.setPointerCapture(event.pointerId);
+        this.draft = {
+          moving: true, layer, handle, scale, clientX: event.clientX, clientY: event.clientY,
+          delta: { x: 0, y: 0 }, pointer: event.pointerId,
+        };
+        this.update();
+        return;
+      }
+      this.deselect();
+      if (this.tool === 'select') return;
+    }
+
+    if (this.tool === 'clone' && this.cloneSource) {
+      this.addImage(this.cloneSource.image, point, true);
+      return;
+    }
+
+    const style = { color: this.colorFor(this.tool), width: this.width, filled: this.filled };
+    if (this.tool === 'text') {
+      const image = this.image;
+      this.requestText((text) => {
+        if (this.image === image) this.addAnnotation({ tool: 'text', start: point, ...style, ...text });
+      }, style);
+      return;
+    }
+    if (this.tool === 'step') {
+      const number = 1 + this.operations.reduce((max, item) => Math.max(max, item.number || 0), 0);
+      this.addAnnotation({ tool: 'step', start: point, number, ...style });
+      return;
+    }
+    this.canvas.setPointerCapture(event.pointerId);
+    const start = this.tool === 'ellipse' ? { x: Math.round(point.x), y: Math.round(point.y) } : point;
+    this.draft = { tool: this.tool, start, end: start, pointer: event.pointerId, ...style };
+    if (this.tool === 'crop') {
+      this.draft.rawEnd = start;
+      this.draft.cropOffset = { x: 0, y: 0 };
+    }
+    if (this.tool === 'spotlight') {
+      this.draft.shape = this.spotlightShape;
+      this.draft.tone = this.spotlightTone;
+      this.draft.imageSize = this.contentSize;
+    }
+    if (this.tool === 'pen') this.draft.points = [point];
+  }
+
+  move(event) {
+    const cropDrag = this.draft?.tool === 'crop' && this.draft.pointer === event.pointerId;
+    if (this.image && (this.tool === 'crop' || this.tool === 'clone')) {
+      const hadCursor = Boolean(this.cropCursor);
+      if (!cropDrag) this.cropCursor = null;
+      this.hover = { point: this.point(event), x: event.clientX, y: event.clientY };
+      this.queueRender(this.tool === 'crop' && !cropDrag && !hadCursor && !this.cropAnchor);
+    }
+    if (this.draft?.pointer !== event.pointerId) {
+      if (this.selected) {
+        const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
+        const handle = this.resizeHandle(layer, this.point(event));
+        let cursor = '';
+        if (handle?.endpoint) cursor = 'crosshair';
+        else if (handle) {
+          const point = layer.matrix.transformPoint(handle.point);
+          const anchor = layer.matrix.transformPoint(handle.anchor);
+          cursor = (point.x - anchor.x) * (point.y - anchor.y) >= 0 ? 'nwse-resize' : 'nesw-resize';
+        }
+        this.canvas.style.cursor = cursor;
+      }
+      return;
+    }
+    if (this.draft.moving) {
+      const { layer, scale, clientX, clientY } = this.draft;
+      const { a, b, c, d } = layer.inverse;
+      const x = (event.clientX - clientX) * scale.x;
+      const y = (event.clientY - clientY) * scale.y;
+      this.draft.delta = { x: a * x + c * y, y: b * x + d * y };
+      this.draft.shift = event.shiftKey;
+    } else {
+      const point = this.clamp(this.point(event));
+      if (cropDrag) {
+        const { cropOffset } = this.draft;
+        this.draft.rawEnd = point;
+        this.draft.end = this.clamp({ x: point.x + cropOffset.x, y: point.y + cropOffset.y });
+        if (this.cropCursor) this.cropCursor = this.cropPixel(this.draft.end);
+      } else {
+        this.draft.end = point;
+      }
+      if ((this.draft.tool === 'ellipse' || this.draft.shape === 'ellipse') && !event.shiftKey) {
+        const { x, y } = this.draft.end;
+        this.draft.end = circleEnd(this.draft.start, { x: Math.round(x), y: Math.round(y) }, this.contentSize);
+      }
+      const points = this.draft.points;
+      if (points && Math.hypot(points.at(-1).x - this.draft.end.x, points.at(-1).y - this.draft.end.y) >= 0.5) {
+        points.push(this.draft.end);
+      }
+    }
+    this.queueRender();
+  }
+
+  finish(event) {
+    if (this.draft?.pointer !== event.pointerId) return;
+    this.move(event);
+    const { pointer, ...operation } = this.draft;
+    this.cancel();
+    if (operation.moving) {
+      const { layer, delta, handle } = operation;
+      if (handle && Math.hypot(delta.x, delta.y) >= 0.05) {
+        this.changeAnnotation(layer.operation, this.draggedAnnotation(operation));
+      } else if (!handle) {
+        this.moveAnnotation(layer.operation, delta);
+      }
+      return;
+    }
+    const { start, end, points, tool } = operation;
+    if (tool === 'arrow' || tool === 'line' || tool === 'pen') {
+      if ((points?.length || 0) > 1 || Math.hypot(end.x - start.x, end.y - start.y) >= 2) this.addAnnotation(operation);
+      return;
+    }
+    if (tool === 'crop') {
+      const box = selectionBox(start, end);
+      if (box.width && box.height && Math.hypot(end.x - start.x, end.y - start.y) >= 1) this.applyCrop(box);
+      return;
+    }
+    if (Math.abs(end.x - start.x) < 2 || Math.abs(end.y - start.y) < 2) return;
+    operation.box = selectionBox(start, end);
+    if (tool === 'erase') {
+      operation.imageSize = this.contentSize;
+      if (!canErase(operation.box, operation.imageSize)) {
+        this.report(new Error('Leave some surrounding background for Smart Erase to sample.'));
+        return;
+      }
+    }
+    if (tool === 'clone') {
+      const { x, y, width, height } = operation.box;
+      const patch = document.createElement('canvas');
+      resizeCanvas(patch, operation.box);
+      patch.getContext('2d').drawImage(this.frameFor(), x, y, width, height, 0, 0, width, height);
+      this.cloneSource = { box: operation.box, image: patch };
+      this.update();
+      return;
+    }
+    this.addAnnotation(operation);
+  }
+
+  moveAnnotation(operation, delta) {
+    if (Math.hypot(delta.x, delta.y) < 0.05) return;
+    this.changeAnnotation(operation, translateAnnotation(operation, delta));
+  }
+
+  changeAnnotation(operation, moved) {
+    if (operation.tool === 'erase' && !canErase(moved.box, operation.imageSize)) {
+      this.report(new Error('Leave some surrounding background for Smart Erase to sample.'));
+      return;
+    }
+    this.editAnnotation(operation.id, moved);
+  }
+
+  resizeHandle(layer, point) {
+    const operation = layer.operation;
+    const context = this.canvas.getContext('2d');
+    return annotationHandles(context, operation).find(({ point: handle }) => {
+      const target = layer.matrix.transformPoint(handle);
+      return Math.hypot(target.x - point.x, target.y - point.y) <= 8 / this.scale;
+    });
+  }
+
+  draggedAnnotation({ layer, delta, handle, shift }) {
+    if (!handle) return translateAnnotation(layer.operation, delta);
+    return resizeAnnotation(layer.operation, handle, delta, shift);
+  }
+
+  nudge(x, y) {
+    const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
+    if (!layer) return;
+    const { a, b, c, d } = layer.inverse;
+    this.moveAnnotation(layer.operation, { x: a * x + c * y, y: b * x + d * y });
+  }
+
+  cancel() {
+    if (!this.draft) return;
+    if (this.draft.tool === 'crop') this.cropCursor = null;
+    this.draft = null;
+    this.queueRender();
+  }
+
+  cancelSelection() {
+    if (this.draft) this.cancel();
+    else if (this.selected) this.deselect();
+    else if (this.cropAnchor || this.cropCursor) {
+      this.cropAnchor = null;
+      this.cropCursor = null;
+      this.update();
+    }
+    else if (this.cloneSource) {
+      this.cloneSource = null;
+      this.update();
+    }
+  }
+
+  queueRender(loupeOnly = false) {
+    if (!this.image) return;
+    this.previewDirty ||= !loupeOnly;
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      const redraw = this.previewDirty;
+      this.previewDirty = false;
+      if (redraw) this.renderPreview();
+      this.renderLoupe();
+    });
+  }
+
+  frameFor(skipped = -1) {
+    if (this.frameCache?.operations !== this.operations || this.frameCache.skipped !== skipped) {
+      this.frameCache = { operations: this.operations, skipped, frame: drawImageOperations(this.image, this.original, this.operations, skipped) };
+    }
+    return this.frameCache.frame;
+  }
+
+  renderPreview() {
+    const moving = this.draft?.moving ? this.draft : null;
+    const visibleMove = moving && Math.hypot(moving.delta.x, moving.delta.y) >= 0.05;
+    const skip = visibleMove ? moving.layer.index : -1;
+    const preview = this.spotlightPreview;
+    const frame = preview
+      ? drawImageOperations(this.image, this.original, this.operations.map((operation) =>
+        operation.id === preview.id ? { ...operation, tone: preview.tone } : operation), skip)
+      : this.frameFor(skip);
+    paintOutput(this.canvas, frame, this.border);
+    const context = this.canvas.getContext('2d');
+    context.save();
+    context.translate(this.inset, this.inset);
+    const { width, height } = this.contentSize;
+    context.beginPath();
+    context.rect(0, 0, width, height);
+    context.clip();
+    if (visibleMove) {
+      const { layer } = moving;
+      const moved = this.draggedAnnotation(moving);
+      context.save();
+      context.setTransform(new DOMMatrix().translate(this.inset, this.inset).multiply(layer.matrix));
+      if (!regionEffects.has(moved.tool)) drawAnnotation(context, moved);
+      context.restore();
+      this.drawSelection(context, moved, layer.matrix);
+    } else if (this.draft && !moving) {
+      const draft = this.draft;
+      const box = selectionBox(draft.start, draft.end);
+      if (draft.tool === 'crop' || draft.tool === 'clone' || regionEffects.has(draft.tool)) {
+        this.drawRegionPreview(context, box, draft.tool === 'crop');
+      } else {
+        drawAnnotation(context, { ...draft, box });
+      }
+    } else if (this.selected) {
+      const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
+      this.drawSelection(context, layer.operation, layer.matrix);
+    }
+    if (this.tool === 'crop') {
+      if (this.cropAnchor) this.drawRegionPreview(context, this.keyboardCropBox(), true);
+      if (this.cropCursor) {
+        const { x, y } = this.cropCursor;
+        const arm = 5 / this.scale;
+        context.setLineDash([]);
+        context.beginPath();
+        context.moveTo(x + 0.5 - arm, y + 0.5);
+        context.lineTo(x + 0.5 + arm, y + 0.5);
+        context.moveTo(x + 0.5, y + 0.5 - arm);
+        context.lineTo(x + 0.5, y + 0.5 + arm);
+        context.strokeStyle = '#fff';
+        context.lineWidth = 3 / this.scale;
+        context.stroke();
+        context.strokeStyle = '#002e5d';
+        context.lineWidth = 1 / this.scale;
+        context.stroke();
+      }
+    }
+    if (this.tool === 'clone' && this.cloneSource) this.drawClonePreview(context);
+    context.restore();
+  }
+
+  drawRegionPreview(context, { x, y, width, height }, shaded) {
+    if (shaded) {
+      context.fillStyle = '#002e5d79';
+      context.beginPath();
+      context.rect(0, 0, this.contentSize.width, this.contentSize.height);
+      context.rect(x, y, width, height);
+      context.fill('evenodd');
+    }
+    context.strokeStyle = '#0062b8';
+    context.lineWidth = 2 / this.scale;
+    context.setLineDash([6 / this.scale, 4 / this.scale]);
+    context.strokeRect(x, y, width, height);
+  }
+
+  drawSelection(context, operation, matrix) {
+    const { x, y, width, height } = annotationBounds(context, operation);
+    const corners = [
+      { x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height },
+    ].map((point) => matrix.transformPoint(point));
+    const units = 1 / this.scale;
+    context.beginPath();
+    for (const [index, point] of corners.entries()) {
+      if (index === 0) context.moveTo(point.x, point.y);
+      else context.lineTo(point.x, point.y);
+    }
+    context.closePath();
+    context.lineWidth = 3 * units;
+    context.strokeStyle = '#fff';
+    context.stroke();
+    context.setLineDash([4 * units, 3 * units]);
+    context.strokeStyle = '#0062b8';
+    context.lineWidth = 1.5 * units;
+    context.stroke();
+    context.setLineDash([]);
+    for (const { point } of annotationHandles(context, operation)) {
+      const handle = matrix.transformPoint(point);
+      const side = 8 * units;
+      context.fillStyle = '#fff';
+      context.fillRect(handle.x - side / 2, handle.y - side / 2, side, side);
+      context.strokeRect(handle.x - side / 2, handle.y - side / 2, side, side);
+    }
+  }
+
+  drawClonePreview(context) {
+    const { box, image } = this.cloneSource;
+    const unit = 1 / this.scale;
+    context.save();
+    context.fillStyle = '#ffffff';
+    context.strokeStyle = '#0072ce';
+    context.lineWidth = 2 * unit;
+    context.strokeStyle = '#ffffff';
+    context.strokeRect(box.x, box.y, box.width, box.height);
+    context.strokeStyle = '#0072ce';
+    context.setLineDash([6 * unit, 3 * unit]);
+    context.strokeRect(box.x, box.y, box.width, box.height);
+    context.setLineDash([]);
+    context.font = `bold ${12 * unit}px system-ui`;
+    context.textBaseline = 'top';
+    context.fillStyle = '#002e5d';
+    context.fillRect(box.x, Math.max(0, box.y - 19 * unit), 49 * unit, 19 * unit);
+    context.fillStyle = '#ffffff';
+    context.fillText('Source', box.x + 4 * unit, Math.max(0, box.y - 19 * unit) + 2 * unit);
+    if (this.hover) {
+      const { width, height } = box;
+      const { x, y } = this.clamp(this.hover.point);
+      const left = Math.round(Math.max(0, Math.min(this.contentSize.width - width, x - width / 2)));
+      const top = Math.round(Math.max(0, Math.min(this.contentSize.height - height, y - height / 2)));
+      context.globalAlpha = 0.75;
+      context.drawImage(image, left, top);
+      context.globalAlpha = 1;
+      context.strokeRect(left, top, width, height);
+    }
+    context.restore();
+  }
+
+  cropPixel(point = this.cropCursor || this.hover?.point) {
+    const { width, height } = this.contentSize;
+    return {
+      x: Math.max(0, Math.min(width - 1, Math.floor(point?.x ?? width / 2))),
+      y: Math.max(0, Math.min(height - 1, Math.floor(point?.y ?? height / 2))),
+    };
+  }
+
+  cropPixelPosition() {
+    const { x, y } = this.cropPixel();
+    const rect = this.canvas.getBoundingClientRect();
+    return {
+      x: rect.left + (x + this.inset + 0.5) * rect.width / this.bounds.width,
+      y: rect.top + (y + this.inset + 0.5) * rect.height / this.bounds.height,
+    };
+  }
+
+  moveCropCursor(dx, dy) {
+    if (this.draft?.tool === 'crop') {
+      const { end, rawEnd } = this.draft;
+      const from = this.cropPixel(end);
+      const target = this.cropPixel({ x: from.x + dx, y: from.y + dy });
+      const { width, height } = this.contentSize;
+      this.draft.end = {
+        x: dx ? target.x + Math.min(end.x - from.x, 0.999999) : Math.min(end.x, width),
+        y: dy ? target.y + Math.min(end.y - from.y, 0.999999) : Math.min(end.y, height),
+      };
+      this.draft.cropOffset = { x: this.draft.end.x - rawEnd.x, y: this.draft.end.y - rawEnd.y };
+      this.cropCursor = target;
+      this.queueRender();
+      return;
+    }
+    const { x, y } = this.cropPixel();
+    this.cropCursor = this.cropPixel({ x: x + dx, y: y + dy });
+    const position = this.cropPixelPosition();
+    const viewport = this.stage.getBoundingClientRect();
+    this.stage.scrollLeft += position.x - Math.max(viewport.left + 12, Math.min(viewport.right - 12, position.x));
+    this.stage.scrollTop += position.y - Math.max(viewport.top + 12, Math.min(viewport.bottom - 12, position.y));
+    this.queueRender();
+  }
+
+  keyboardCropBox() {
+    const { x, y } = this.cropPixel();
+    return {
+      x: Math.min(x, this.cropAnchor.x),
+      y: Math.min(y, this.cropAnchor.y),
+      width: Math.abs(x - this.cropAnchor.x) + 1,
+      height: Math.abs(y - this.cropAnchor.y) + 1,
+    };
+  }
+
+  setCropCorner() {
+    if (this.cropAnchor) {
+      this.applyCrop(this.keyboardCropBox());
+    } else {
+      this.cropCursor = this.cropPixel();
+      this.cropAnchor = this.cropCursor;
+      this.update();
+    }
+  }
+
+  applyCrop(box) {
+    this.hover = null;
+    this.append({ tool: 'crop', box, size: { width: box.width, height: box.height } });
+  }
+
+  zoomLoupe(event) {
+    if (!this.image || this.tool !== 'crop' || this.loupeGesture || !event.deltaY) return;
+    event.preventDefault();
+    if (!this.cropCursor) this.hover = { point: this.point(event), x: event.clientX, y: event.clientY };
+    const scroll = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 120 : 1);
+    if (Math.sign(this.loupeScroll) !== Math.sign(scroll)) this.loupeScroll = 0;
+    this.loupeScroll += scroll;
+    const threshold = event.ctrlKey ? 12 : 40;
+    if (Math.abs(this.loupeScroll) >= threshold) {
+      this.loupeLevel = Math.max(0, Math.min(loupeScales.length - 1, this.loupeLevel - Math.sign(scroll)));
+      this.loupeScroll = 0;
+    }
+    this.queueRender(true);
+  }
+
+  renderLoupe() {
+    const virtual = this.tool === 'crop' && Boolean(this.cropCursor);
+    this.canvas.toggleAttribute('data-virtual-crop-cursor', virtual);
+    if (this.tool !== 'crop' || !(this.hover || this.cropCursor || this.cropAnchor)) {
+      this.magnifier.hide();
+      return;
+    }
+    const box = this.cropAnchor ? this.keyboardCropBox()
+      : this.draft?.tool === 'crop' ? selectionBox(this.draft.start, this.draft.end) : null;
+    this.magnifier.show({
+      frame: this.frameFor(),
+      pixel: this.cropPixel(),
+      position: virtual || !this.hover ? this.cropPixelPosition() : this.hover,
+      unit: loupeScales[this.loupeLevel],
+      box,
+    });
+  }
+
+  outputCanvas() {
+    const output = document.createElement('canvas');
+    paintOutput(output, this.frameFor(), this.border);
+    return output;
+  }
+
+  exportPng() { return canvasBlob(this.outputCanvas(), 'image/png'); }
+}
+
+function imageSize(image) {
+  return { width: image.naturalWidth || image.width, height: image.naturalHeight || image.height };
+}
+
+function circleEnd(start, end, bounds) {
+  const xDirection = Math.sign(end.x - start.x) || 1;
+  const yDirection = Math.sign(end.y - start.y) || 1;
+  const radius = Math.min(
+    Math.max(Math.abs(end.x - start.x), Math.abs(end.y - start.y)),
+    xDirection > 0 ? bounds.width - start.x : start.x,
+    yDirection > 0 ? bounds.height - start.y : start.y,
+  );
+  return { x: start.x + xDirection * radius, y: start.y + yDirection * radius };
+}
+
+function annotationHandles(context, operation) {
+  if (operation.tool === 'arrow' || operation.tool === 'line') {
+    return ['start', 'end'].map((endpoint) => ({ endpoint, point: operation[endpoint] }));
+  }
+  const box = annotationBounds(context, operation);
+  const { x, y } = box;
+  const right = x + Math.max(1, box.width);
+  const bottom = y + Math.max(1, box.height);
+  return [
+    [x, y, right, bottom], [right, y, x, bottom],
+    [right, bottom, x, y], [x, bottom, right, y],
+  ].map(([px, py, ax, ay]) => ({ point: { x: px, y: py }, anchor: { x: ax, y: ay }, box }));
+}
+
+function resizeAnnotation(operation, handle, delta, shift) {
+  const { point, endpoint, anchor, box } = handle;
+  const target = { x: point.x + delta.x, y: point.y + delta.y };
+  if (endpoint) return { ...operation, [endpoint]: target };
+  const oldWidth = Math.max(1, box.width);
+  const oldHeight = Math.max(1, box.height);
+  const signX = Math.sign(point.x - anchor.x);
+  const signY = Math.sign(point.y - anchor.y);
+  let width = Math.max(1, (target.x - anchor.x) * signX);
+  let height = Math.max(1, (target.y - anchor.y) * signY);
+  const glyph = operation.tool === 'text' || operation.tool === 'step';
+  if (glyph || (operation.tool === 'image' ? !shift : shift)) {
+    const factor = Math.max(1 / Math.min(oldWidth, oldHeight),
+      (width * oldWidth + height * oldHeight) / (oldWidth ** 2 + oldHeight ** 2));
+    width = oldWidth * factor;
+    height = oldHeight * factor;
+  }
+  const x = anchor.x - (signX < 0 ? width : 0);
+  const y = anchor.y - (signY < 0 ? height : 0);
+  const map = (p) => ({ x: x + (p.x - box.x) * width / oldWidth, y: y + (p.y - box.y) * height / oldHeight });
+  const updated = { ...operation, start: map(operation.start) };
+  if (operation.end) updated.end = map(operation.end);
+  if (operation.points) updated.points = operation.points.map(map);
+  if (operation.box) updated.box = { x, y, width, height };
+  if (glyph) updated.glyphScale = (operation.glyphScale || 1) * width / oldWidth;
+  return updated;
+}
+
+function canErase(box, size) {
+  return Math.floor(box.x) > 0 || Math.floor(box.y) > 0
+    || Math.ceil(box.x + box.width) < size.width || Math.ceil(box.y + box.height) < size.height;
+}
+
+function translateAnnotation(operation, { x, y }) {
+  const translate = (point) => ({ x: point.x + x, y: point.y + y });
+  const moved = { ...operation, start: translate(operation.start) };
+  if (operation.end) moved.end = translate(operation.end);
+  if (operation.points) moved.points = operation.points.map(translate);
+  if (operation.box) {
+    moved.box = { ...operation.box, x: operation.box.x + x, y: operation.box.y + y };
+  }
+  return moved;
+}
