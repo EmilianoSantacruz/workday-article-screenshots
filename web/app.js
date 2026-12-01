@@ -65,7 +65,6 @@ const arrowKeys = { arrowleft: [-1, 0], arrowup: [0, -1], arrowright: [1, 0], ar
 const captureLimits = { width: { max: imageLimit }, height: { max: imageLimit } };
 const mac = /Mac/.test(navigator.platform);
 const modifier = mac ? '⌘' : 'Ctrl';
-const captureShortcut = mac ? 'Control + Shift + ⌘ + 4' : 'Win + Shift + S';
 const formatNames = { png: 'PNG', jpg: 'JPEG', webp: 'WebP', svg: 'SVG', pdf: 'PDF' };
 let toastTimer;
 let textCallback;
@@ -309,11 +308,14 @@ async function pasteScreenshot() {
         }
       }
     }
-    if (image) await openFile(image);
-    else notify(`Capture with ${captureShortcut}, then press ${modifier} + V here or use Open image.`);
+    if (image) {
+      await openFile(image);
+      return;
+    }
   } catch {
-    notify(`Press ${modifier} + V to paste a screenshot, or use Open image.`);
+    // The keyboard shortcut is available when clipboard access is denied.
   }
+  notify('Copy a screenshot, then press ⌘+V on Mac or Ctrl+V on Windows. You can also use Open image.');
 }
 
 function namedCapture() {
@@ -716,11 +718,9 @@ stage.addEventListener('drop', (event) => {
 });
 
 for (const item of document.querySelectorAll('.mod-shortcut')) item.textContent = `${modifier} + ${item.dataset.key}`;
-for (const item of document.querySelectorAll('.paste-shortcut')) item.textContent = `Capture with ${captureShortcut}`;
 get('mode-help').textContent = desktop
   ? 'Capture screen takes a picture of a display and opens it in Crop. On macOS, allow screen recording for BYU Workday Capture in System Settings if prompted.'
   : 'Capture screen opens the browser’s permission picker. Choose Entire Screen, then crop in the editor if needed.';
-get('native-capture-help').textContent = `To use your computer’s capture tool, press ${captureShortcut}, select an area, then return here and press ${modifier} + V or click Paste screenshot.`;
 if (desktop) {
   desktop.onCaptureShortcut(capture);
   desktop.settings().then(({ hotkeyAvailable }) => {
