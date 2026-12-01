@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f4f4f4">
+  <title>BYU Workday Capture</title>
+  <link rel="icon" href="mark.png">
+  <link rel="stylesheet" href="style.css">
+  <script src="annotation-text.js" defer></script>
+  <script src="magnifier.js" defer></script>
+  <script src="raster.js" defer></script>
+  <script src="export.js" defer></script>
+  <script src="editor.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="mark.png" alt="" width="36" height="36">
+      <div><strong>BYU Workday <span>Capture</span></strong></div>
+    </div>
+    <button class="button quiet help" id="help"><i data-icon="help"></i><span>Help</span></button>
+  </header>
+
+  <main class="shell">
+    <aside class="sidebar" aria-label="Capture or import">
+      <div class="side-section">
+        <h2>Capture</h2>
+        <button class="capture-option" data-capture>
+          <span class="option-icon accent"><i data-icon="screen"></i></span>
+          <span><strong>Capture screen</strong><small>Capture a display</small></span>
+          <i class="chevron" data-icon="chevron"></i>
+        </button>
+      </div>
+      <div class="side-section import">
+        <h2>Import</h2>
+        <button class="capture-option" data-action="open">
+          <span class="option-icon"><i data-icon="image"></i></span>
+          <span><strong>Open image</strong><small>PNG, JPG, WebP, or GIF</small></span>
+          <i class="chevron" data-icon="chevron"></i>
+        </button>
+        <button class="capture-option" data-action="paste">
+          <span class="option-icon"><i data-icon="copy"></i></span>
+          <span><strong>Paste screenshot</strong><small class="paste-shortcut"></small></span>
+          <i class="chevron" data-icon="chevron"></i>
+        </button>
+      </div>
+    </aside>
+
+    <section class="workarea" aria-labelledby="workspace-title">
+      <header class="workspace-heading">
+        <div><h1 id="workspace-title">Screenshot Editor</h1><p>Prepare screenshots for BYU Workday articles.</p></div>
+        <div class="export-actions">
+          <button class="button secondary" id="workday-preset" title="1,000 px wide, 4 px silver border" disabled>Workday preset</button>
+          <button class="button secondary" id="copy" disabled><i data-icon="copy"></i>Copy</button>
+          <label class="export-format"><span class="sr-only">Export format</span>
+            <select id="export-format" disabled><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="pdf">PDF</option><option value="svg">SVG</option></select>
+          </label>
+          <button class="button primary" id="save" disabled><i data-icon="download"></i><span id="save-label">Save PNG</span></button>
+        </div>
+      </header>
+      <div class="editor-panel">
+        <div class="toolbar" aria-label="Editing tools">
+          <div class="tools" role="group" aria-label="Selection">
+            <button data-tool="select" title="Select and move (V)" aria-label="Select and move" aria-pressed="false" disabled><i data-icon="cursor"></i></button>
+            <button data-tool="crop" title="Crop (C)" aria-label="Crop" aria-pressed="false" disabled><i data-icon="crop"></i></button>
+          </div>
+          <div class="tools divider" role="group" aria-label="Annotations">
+            <button data-tool="arrow" title="Arrow (A)" aria-label="Arrow" aria-pressed="false" disabled><i data-icon="arrow"></i></button>
+            <button data-tool="line" title="Line (L)" aria-label="Line" aria-pressed="false" disabled><i data-icon="line"></i></button>
+            <button type="button" id="shapes" class="shape-trigger" popovertarget="shape-options" aria-controls="shape-options" aria-expanded="false" aria-label="Shapes" title="Shapes" disabled><i id="shape-icon" data-icon="ellipse"></i><i class="shape-chevron" data-icon="chevron-down"></i></button>
+            <div id="shape-options" popover role="group" aria-label="Shape options">
+              <button type="button" data-shape="ellipse" aria-label="Circle" title="Circle"><i data-icon="ellipse"></i></button>
+              <button type="button" data-shape="oval" aria-label="Oval" title="Oval"><i data-icon="oval"></i></button>
+              <button type="button" data-shape="rectangle" aria-label="Rectangle" title="Rectangle"><i data-icon="rectangle"></i></button>
+              <button type="button" data-shape="rounded-rectangle" aria-label="Rounded rectangle" title="Rounded rectangle"><i data-icon="rounded-rectangle"></i></button>
+              <button type="button" data-shape="triangle" aria-label="Triangle" title="Triangle"><i data-icon="triangle"></i></button>
+              <button type="button" data-shape="diamond" aria-label="Diamond" title="Diamond"><i data-icon="diamond"></i></button>
+            </div>
+            <button data-tool="pen" title="Freehand (P)" aria-label="Freehand" aria-pressed="false" disabled><i data-icon="pen"></i></button>
+            <button data-tool="highlight" title="Highlight (H)" aria-label="Highlight" aria-pressed="false" disabled><i data-icon="highlight"></i></button>
+            <button data-tool="text" title="Text (T)" aria-label="Text" aria-pressed="false" disabled><i data-icon="text"></i></button>
+            <button id="insert-image" title="Insert image" aria-label="Insert image" disabled><i data-icon="insert-image"></i></button>
+            <button data-tool="step" title="Number steps (N)" aria-label="Number steps" aria-pressed="false" disabled><i data-icon="step"></i></button>
+          </div>
+          <div class="tools divider" role="group" aria-label="Image effects">
+            <button data-tool="erase" title="Smart Erase (S)" aria-label="Smart Erase" aria-pressed="false" disabled><i data-icon="erase"></i></button>
+            <button data-tool="spotlight" title="Spotlight (O)" aria-label="Spotlight" aria-pressed="false" disabled><i data-icon="spotlight"></i></button>
+            <button data-tool="clone" title="Clone" aria-label="Clone" aria-pressed="false" disabled><i data-icon="clone"></i></button>
+            <button data-tool="blur" title="Blur" aria-label="Blur" aria-pressed="false" disabled><i data-icon="blur"></i></button>
+            <button data-tool="pixelate" title="Pixelate" aria-label="Pixelate" aria-pressed="false" disabled><i data-icon="pixelate"></i></button>
+            <button data-tool="redact" title="Redact (B)" aria-label="Redact" aria-pressed="false" disabled><i data-icon="redact"></i></button>
+          </div>
+          <div class="tools divider image-tools" role="group" aria-label="Image dimensions">
+            <button class="labeled-tool" id="border" type="button" disabled><i data-icon="border"></i> Border</button>
+            <button class="labeled-tool" id="resize" type="button" disabled><i data-icon="resize"></i> Resize</button>
+            <button id="rotate" title="Rotate clockwise" aria-label="Rotate clockwise" disabled><i data-icon="rotate"></i></button>
+            <button id="flip" title="Flip horizontally" aria-label="Flip horizontally" disabled><i data-icon="flip"></i></button>
+          </div>
+          <div class="tools divider" role="group" aria-label="History">
+            <button id="undo" title="Undo" aria-label="Undo" disabled><i data-icon="undo"></i></button>
+            <button id="redo" title="Redo" aria-label="Redo" disabled><i data-icon="redo"></i></button>
+          </div>
+        </div>
+        <div class="properties" id="properties" hidden>
+          <span class="property-title" id="property-title"></span>
+          <label class="property" id="color-property">Color<input id="color" type="color" aria-label="Annotation color" value="#ff0000" disabled></label>
+          <div class="swatches" id="swatches" role="group" aria-label="Quick colors" hidden></div>
+          <label class="property" id="stroke-property">Width<select id="stroke" aria-label="Stroke width" disabled><option value="3">Thin · 3 px</option><option value="6" selected>Medium · 6 px</option><option value="10">Thick · 10 px</option><option value="16">Extra thick · 16 px</option></select></label>
+          <label class="property check-label" id="fill-property" hidden><input type="checkbox" id="fill"> Solid fill</label>
+          <div class="spotlight-controls" id="spotlight-controls" hidden>
+            <label class="property">Outside tone<input id="spotlight-tone" type="range" min="-100" max="100" step="1" value="-60"></label>
+            <output id="spotlight-value" for="spotlight-tone">60% darker</output>
+          </div>
+          <div class="selection-actions" id="selection-actions" hidden>
+            <button class="button quiet" id="enlarge-clone" hidden>Enlarge to 2×</button>
+            <button class="button quiet" id="edit-text" hidden>Edit text</button>
+            <button class="button quiet" id="deselect">Deselect</button>
+            <button class="button quiet" id="delete-annotation" title="Delete selected annotation"><i data-icon="trash"></i> Delete</button>
+          </div>
+        </div>
+
+        <div class="stage" id="stage">
+          <div class="empty" id="empty">
+            <div class="illustration" aria-hidden="true">
+              <div class="mini-window"><div class="mini-bar"><b></b><b></b><b></b></div><div class="mini-page"><b></b><b></b><div><b></b><b></b></div></div></div>
+              <div class="mini-selection"><b></b><b></b><b></b><b></b></div>
+              <span class="mini-cursor"><i data-icon="cursor"></i></span>
+            </div>
+            <h2>Start with a screenshot</h2>
+            <p>Capture your screen or drop an image here.</p>
+            <div class="empty-actions">
+              <button class="button primary" data-capture><i data-icon="screen"></i>Capture screen</button>
+              <button class="button secondary" data-action="open"><i data-icon="image"></i>Open image</button>
+            </div>
+          </div>
+          <div id="crop-loupe" class="crop-loupe" aria-hidden="true" hidden>
+            <canvas width="165" height="165"></canvas>
+            <div class="loupe-info">
+              <span id="loupe-coordinates"></span>
+              <div class="loupe-sample"><span id="loupe-color"></span><span id="loupe-hex"></span></div>
+              <span id="loupe-rgb"></span>
+              <span id="loupe-details"></span>
+            </div>
+          </div>
+          <div class="canvas-wrap" id="canvas-wrap" hidden><canvas id="canvas" aria-label="Image being edited" tabindex="0"></canvas></div>
+        </div>
+
+        <footer class="editor-footer">
+          <div class="file-meta"><i data-icon="image"></i><span id="file-meta">No image</span></div>
+          <span id="tool-hint"></span>
+          <div class="zoom"><label class="sr-only" for="zoom">Zoom</label><select id="zoom" disabled><option value="fit">Fit</option><option value="0.25">25 %</option><option value="0.5">50 %</option><option value="1">100 %</option><option value="2">200 %</option></select></div>
+        </footer>
+      </div>
+    </section>
+  </main>
+
+  <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
+  <input type="file" id="overlay-input" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif" hidden>
+  <dialog id="source-dialog" aria-labelledby="source-title">
+    <div class="dialog-heading"><h2 id="source-title">Choose a source</h2><button class="icon-button" data-close="source-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+    <div id="source-list" class="source-list"></div>
+  </dialog>
+  <dialog id="border-dialog" aria-labelledby="border-title">
+    <form id="border-form">
+      <div class="dialog-heading"><h2 id="border-title">Image border</h2><button type="button" class="icon-button" data-close="border-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+      <p>Add a border of equal thickness to all four edges.</p>
+      <div class="form-fields">
+        <label>Border thickness (px)<input id="border-thickness" type="number" min="1" max="512" step="1" required></label>
+        <label>Border color<input id="border-color" type="color"></label>
+        <label>Corner radius (px)<input id="border-radius" type="number" min="0" max="512" step="1" required></label>
+      </div>
+      <div class="swatches border-swatches" id="border-swatches" role="group" aria-label="Quick border colors"></div>
+      <p class="form-error" id="border-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" id="remove-border" hidden>Remove border</button><button type="submit" class="button primary">Apply border</button></div>
+    </form>
+  </dialog>
+  <dialog id="resize-dialog" aria-labelledby="resize-title">
+    <form id="resize-form">
+      <div class="dialog-heading"><h2 id="resize-title">Resize image</h2><button type="button" class="icon-button" data-close="resize-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+      <div class="form-fields">
+        <label>Output width (px)<input id="resize-width" type="number" min="1" max="16384" step="1" required></label>
+        <label>Output height (px)<input id="resize-height" type="number" min="1" max="16384" step="1" required></label>
+      </div>
+      <label class="check-label ratio-label"><input id="resize-lock" type="checkbox" checked> Lock aspect ratio</label>
+      <p class="form-error" id="resize-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="submit" class="button primary">Apply resize</button></div>
+    </form>
+  </dialog>
+  <dialog id="text-dialog" aria-labelledby="text-title">
+    <form id="text-form">
+      <div class="dialog-heading"><h2 id="text-title">Add text</h2><button type="button" class="icon-button" data-close="text-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+      <label for="annotation-text">Annotation text</label>
+      <textarea id="annotation-text" rows="3" maxlength="500" required></textarea>
+      <div class="text-format">
+        <label>Font<select id="text-font" aria-label="Font"></select></label>
+        <label>Font size (px)<input id="text-size" type="number" min="8" max="160" step="1" required></label>
+        <div class="text-toggles" role="group" aria-label="Text style">
+          <button type="button" class="button secondary" data-text-style="bold" title="Bold" aria-label="Bold" aria-pressed="false"><b>B</b></button>
+          <button type="button" class="button secondary" data-text-style="italic" title="Italic" aria-label="Italic" aria-pressed="false"><em>I</em></button>
+          <button type="button" class="button secondary" data-text-style="underline" title="Underline" aria-label="Underline" aria-pressed="false"><u>U</u></button>
+        </div>
+        <label>Text color<input id="text-color" type="color"></label>
+        <label>Outline color<input id="text-outline-color" type="color"></label>
+        <label>Outline width (px)<input id="text-outline-width" type="number" min="0" max="16" step="1" required></label>
+      </div>
+      <canvas id="text-preview" width="456" height="112" aria-label="Text formatting preview"></canvas>
+      <div class="dialog-actions"><button type="submit" class="button primary" id="text-submit">Add</button></div>
+    </form>
+  </dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-heading"><h2 id="help-title">BYU Workday Capture Help</h2><button class="icon-button" data-close="help-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+    <p id="mode-help"></p>
+    <p id="native-capture-help"></p>
+    <p><strong>Clone</strong> copies the region you select. Click to place it, then drag a corner or use <strong>Enlarge to 2×</strong> to make a callout.</p>
+    <p><strong>Redact</strong> covers information with a solid block. Exports flatten the block into the image so moving or deleting it is only possible in this editing session.</p>
+    <p><strong>Spotlight</strong> keeps the chosen shape unchanged. Use the shape icons and <strong>Outside tone</strong> to darken or lighten the surrounding image.</p>
+    <dl class="shortcuts">
+      <div id="hotkey-row" hidden><dt>Capture the screen from another app</dt><dd id="hotkey-label"></dd></div>
+      <div><dt>Paste an image</dt><dd class="mod-shortcut" data-key="V"></dd></div>
+      <div><dt>Undo</dt><dd class="mod-shortcut" data-key="Z"></dd></div>
+      <div><dt>Redo</dt><dd class="mod-shortcut" data-key="Shift + Z"></dd></div>
+      <div><dt>Select and move / crop / Smart Erase</dt><dd>V / C / S</dd></div>
+      <div><dt>Nudge / deselect / delete selection</dt><dd>Arrow keys / Esc / Delete</dd></div>
+      <div><dt>Fine-tune crop, including while dragging</dt><dd>Arrow keys · Shift for 10 px</dd></div>
+      <div><dt>Set crop corners by keyboard</dt><dd>Enter twice</dd></div>
+      <div><dt>Zoom the crop magnifier</dt><dd>Scroll or pinch over the image</dd></div>
+      <div><dt>Arrow / circle / rectangle / line / freehand</dt><dd>A / E / R / L / P</dd></div>
+      <div><dt>Highlight / text / steps / redact</dt><dd>H / T / N / B</dd></div>
+    </dl>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

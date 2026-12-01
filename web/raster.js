@@ -1,0 +1,315 @@
+'use strict';
+
+const imageLimit = 16384;
+const shapeTools = new Set(['ellipse', 'oval', 'rectangle', 'rounded-rectangle', 'triangle', 'diamond']);
+const styledTools = new Set(['arrow', 'line', 'pen', 'text', 'step', 'highlight', ...shapeTools]);
+const regionEffects = new Set(['erase', 'pixelate', 'blur']);
+
+function validImageSize(width, height) {
+  return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
+    && width <= imageLimit && height <= imageLimit && width * height <= 36_000_000;
+}
+
+function selectionBox(start, end) {
+  const x = Math.floor(Math.min(start.x, end.x));
+  const y = Math.floor(Math.min(start.y, end.y));
+  return {
+    x, y,
+    width: Math.ceil(Math.max(start.x, end.x)) - x,
+    height: Math.ceil(Math.max(start.y, end.y)) - y,
+  };
+}
+
+function transformFor(operation) {
+  switch (operation.tool) {
+    case 'crop': return new DOMMatrix().translate(-operation.box.x, -operation.box.y);
+    case 'resize': return new DOMMatrix().scale(operation.size.width / operation.before.width, operation.size.height / operation.before.height);
+    case 'rotate': return new DOMMatrix([0, 1, -1, 0, operation.before.height, 0]);
+    case 'flip': return new DOMMatrix([-1, 0, 0, 1, operation.before.width, 0]);
+    default: return new DOMMatrix();
+  }
+}
+
+function resizeCanvas(canvas, { width, height }) {
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
+}
+
+function drawImageOperations(image, original, operations, skipped = -1) {
+  // Alternate between two canvases for operations that change the image geometry.
+  let frame = document.createElement('canvas');
+  let spare = document.createElement('canvas');
+  resizeCanvas(frame, original);
+  frame.getContext('2d').drawImage(image, 0, 0);
+  for (const [index, operation] of operations.entries()) {
+    if (index === skipped) continue;
+    // Resample uninterrupted resize runs once, directly from the earlier pixels.
+    if (operation.tool === 'resize' && operations[index + 1]?.tool === 'resize') continue;
+    if (operation.size) {
+      resizeCanvas(spare, operation.size);
+      const context = spare.getContext('2d');
+      context.clearRect(0, 0, spare.width, spare.height);
+      context.save();
+      const transform = operation.tool === 'resize'
+        ? new DOMMatrix().scale(operation.size.width / frame.width, operation.size.height / frame.height)
+        : transformFor(operation);
+      context.setTransform(transform);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(frame, 0, 0);
+      context.restore();
+      [frame, spare] = [spare, frame];
+    } else {
+      drawAnnotation(frame.getContext('2d'), operation);
+    }
+  }
+  spare.width = 0;
+  return frame;
+}
+
+function paintOutput(target, frame, border) {
+  const thickness = border?.thickness || 0;
+  resizeCanvas(target, { width: frame.width + thickness * 2, height: frame.height + thickness * 2 });
+  const context = target.getContext('2d');
+  context.clearRect(0, 0, target.width, target.height);
+  context.save();
+  if (border?.radius) {
+    context.beginPath();
+    context.roundRect(0, 0, target.width, target.height, border.radius);
+    context.clip();
+  }
+  if (thickness) {
+    context.fillStyle = border.color;
+    context.fillRect(0, 0, target.width, thickness);
+    context.fillRect(0, thickness + frame.height, target.width, thickness);
+    context.fillRect(0, thickness, thickness, frame.height);
+    context.fillRect(thickness + frame.width, thickness, thickness, frame.height);
+  }
+  context.drawImage(frame, thickness, thickness);
+  context.restore();
+}
+
+function annotationBounds(context, operation) {
+  const { tool, start, end, width, points } = operation;
+  if (operation.box) return operation.box;
+  if (tool === 'step') {
+    const radius = (10 + width * 1.6) * (operation.glyphScale || 1);
+    return { x: start.x - radius, y: start.y - radius, width: radius * 2, height: radius * 2 };
+  }
+  if (tool === 'text') {
+    const layout = measureAnnotationText(context, operation);
+    const scale = operation.glyphScale || 1;
+    return { x: start.x, y: start.y, width: layout.width * scale, height: layout.height * scale };
+  }
+  if (points) {
+    const bounds = { left: start.x, right: start.x, top: start.y, bottom: start.y };
+    for (const point of points) {
+      bounds.left = Math.min(bounds.left, point.x);
+      bounds.right = Math.max(bounds.right, point.x);
+      bounds.top = Math.min(bounds.top, point.y);
+      bounds.bottom = Math.max(bounds.bottom, point.y);
+    }
+    return { x: bounds.left, y: bounds.top, width: bounds.right - bounds.left, height: bounds.bottom - bounds.top };
+  }
+  return selectionBox(start, end);
+}
+
+function hitsAnnotation(context, operation, point, tolerance) {
+  const { tool, start, end, points, width } = operation;
+  const margin = tolerance + (styledTools.has(tool) ? width / 2 : 0);
+  const box = annotationBounds(context, operation);
+  if (point.x < box.x - margin || point.y < box.y - margin
+    || point.x > box.x + box.width + margin || point.y > box.y + box.height + margin) return false;
+  if (tool === 'line' || tool === 'arrow') return distanceToSegment(point, start, end) <= margin + (tool === 'arrow' ? width : 0);
+  if (points) return points.some((next, i) => i > 0 && distanceToSegment(point, points[i - 1], next) <= margin);
+  return true;
+}
+
+function distanceToSegment(point, start, end) {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)) : 0;
+  return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
+}
+
+function drawAnnotation(context, operation) {
+  const { tool, start, end, width, color, box, points } = operation;
+  if (tool === 'image') {
+    context.save();
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(operation.image, box.x, box.y, box.width, box.height);
+    context.restore();
+    return;
+  }
+  if (regionEffects.has(tool)) {
+    drawRegionEffect(context, operation);
+    return;
+  }
+  context.save();
+  context.fillStyle = color;
+  context.strokeStyle = color;
+  context.lineWidth = width;
+  context.lineJoin = 'round';
+  context.lineCap = 'round';
+  if (operation.glyphScale) {
+    context.translate(start.x, start.y);
+    context.scale(operation.glyphScale, operation.glyphScale);
+    context.translate(-start.x, -start.y);
+  }
+
+  if (tool === 'arrow' || tool === 'line' || tool === 'pen') {
+    context.beginPath();
+    context.moveTo(start.x, start.y);
+    for (const point of points || [end]) context.lineTo(point.x, point.y);
+    if (tool === 'arrow') {
+      const angle = Math.atan2(end.y - start.y, end.x - start.x);
+      const size = Math.min(Math.hypot(end.x - start.x, end.y - start.y) * 0.65, Math.max(13, 3.2 * width));
+      context.moveTo(end.x - size * Math.cos(angle - Math.PI / 6), end.y - size * Math.sin(angle - Math.PI / 6));
+      context.lineTo(end.x, end.y);
+      context.lineTo(end.x - size * Math.cos(angle + Math.PI / 6), end.y - size * Math.sin(angle + Math.PI / 6));
+    }
+    context.stroke();
+  } else if (tool === 'step') {
+    const radius = 10 + width * 1.6;
+    context.beginPath();
+    context.arc(start.x, start.y, radius, 0, Math.PI * 2);
+    context.fill();
+    context.lineWidth = 2;
+    context.strokeStyle = '#fff';
+    context.stroke();
+    context.fillStyle = '#fff';
+    context.font = `bold ${radius * 1.05}px system-ui`;
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(operation.number, start.x, start.y, radius * 1.65);
+  } else if (tool === 'text') {
+    drawAnnotationText(context, operation);
+  } else if (tool === 'spotlight') {
+    context.globalAlpha = Math.abs(operation.tone) / 100;
+    context.fillStyle = operation.tone < 0 ? '#000' : '#fff';
+    context.beginPath();
+    context.rect(0, 0, operation.imageSize.width, operation.imageSize.height);
+    traceShape(context, operation.shape, box);
+    context.fill('evenodd');
+  } else if (shapeTools.has(tool)) {
+    context.beginPath();
+    traceShape(context, tool, box);
+    if (operation.filled) context.fill();
+    else context.stroke();
+  } else if (tool === 'redact') {
+    const x = Math.floor(box.x);
+    const y = Math.floor(box.y);
+    context.fillStyle = '#141414';
+    context.fillRect(x, y, Math.ceil(box.x + box.width) - x, Math.ceil(box.y + box.height) - y);
+  } else {
+    if (tool === 'highlight') context.globalAlpha = 0.42;
+    context.fillRect(box.x, box.y, box.width, box.height);
+  }
+  context.restore();
+}
+
+function traceShape(context, tool, { x, y, width, height }) {
+  const middleX = x + width / 2;
+  const middleY = y + height / 2;
+  switch (tool) {
+    case 'ellipse':
+    case 'oval':
+      context.moveTo(x + width, middleY);
+      context.ellipse(middleX, middleY, width / 2, height / 2, 0, 0, Math.PI * 2);
+      break;
+    case 'rectangle':
+      context.rect(x, y, width, height);
+      break;
+    case 'rounded-rectangle':
+      context.roundRect(x, y, width, height, Math.min(16, width / 4, height / 4));
+      break;
+    case 'triangle':
+      context.moveTo(middleX, y);
+      context.lineTo(x + width, y + height);
+      context.lineTo(x, y + height);
+      context.closePath();
+      break;
+    case 'diamond':
+      context.moveTo(middleX, y);
+      context.lineTo(x + width, middleY);
+      context.lineTo(middleX, y + height);
+      context.lineTo(x, middleY);
+      context.closePath();
+      break;
+  }
+}
+
+function drawRegionEffect(context, { tool, box }) {
+  const source = context.canvas;
+  const left = Math.floor(box.x);
+  const top = Math.floor(box.y);
+  const right = Math.ceil(box.x + box.width);
+  const bottom = Math.ceil(box.y + box.height);
+  const x = Math.max(0, left);
+  const y = Math.max(0, top);
+  const width = Math.min(source.width, right) - x;
+  const height = Math.min(source.height, bottom) - y;
+  if (width <= 0 || height <= 0) return;
+  if (tool === 'erase') {
+    eraseRegion(context, { x, y, width, height });
+    return;
+  }
+
+  const patch = document.createElement('canvas');
+  patch.width = tool === 'pixelate' ? Math.ceil(width / 12) : width;
+  patch.height = tool === 'pixelate' ? Math.ceil(height / 12) : height;
+  const patchContext = patch.getContext('2d');
+  if (tool === 'blur') {
+    patchContext.filter = 'blur(7px)';
+    patchContext.drawImage(source, -x, -y);
+  } else {
+    patchContext.drawImage(source, x, y, width, height, 0, 0, patch.width, patch.height);
+  }
+  context.save();
+  context.imageSmoothingEnabled = false;
+  context.clearRect(x, y, width, height);
+  context.drawImage(patch, x, y, width, height);
+  context.restore();
+}
+
+function eraseRegion(context, { x, y, width, height }) {
+  const { width: canvasWidth, height: canvasHeight } = context.canvas;
+  // Sample only the pixels outside the selected area.
+  const left = x > 0 ? context.getImageData(x - 1, y, 1, height).data : null;
+  const right = x + width < canvasWidth ? context.getImageData(x + width, y, 1, height).data : null;
+  const top = y > 0 ? context.getImageData(x, y - 1, width, 1).data : null;
+  const bottom = y + height < canvasHeight ? context.getImageData(x, y + height, width, 1).data : null;
+  const edges = [left, right, top, bottom].filter(Boolean);
+  if (!edges.length) return;
+  const rgba = edges[0].slice(0, 4);
+  if (edges.every((edge) => edge.every((byte, index) => byte === rgba[index % 4]))) {
+    context.save();
+    context.clearRect(x, y, width, height);
+    context.fillStyle = `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${rgba[3] / 255})`;
+    context.fillRect(x, y, width, height);
+    context.restore();
+    return;
+  }
+
+  const result = context.createImageData(width, height);
+  for (let row = 0; row < height; row++) {
+    const v = (row + 1) / (height + 1);
+    const dy = Math.min(top ? row + 1 : Infinity, bottom ? height - row : Infinity);
+    for (let col = 0; col < width; col++) {
+      const u = (col + 1) / (width + 1);
+      const dx = Math.min(left ? col + 1 : Infinity, right ? width - col : Infinity);
+      const horizontalWeight = (top || bottom) ? dx === Infinity ? 0 : dy / (dx + dy) : 1;
+      for (let channel = 0; channel < 4; channel++) {
+        const sideIndex = row * 4 + channel;
+        const rowIndex = col * 4 + channel;
+        const fromLeft = (left || right)?.[sideIndex] ?? 0;
+        const fromTop = (top || bottom)?.[rowIndex] ?? 0;
+        const horizontal = fromLeft + ((right?.[sideIndex] ?? fromLeft) - fromLeft) * u;
+        const vertical = fromTop + ((bottom?.[rowIndex] ?? fromTop) - fromTop) * v;
+        result.data[(row * width + col) * 4 + channel] = horizontal * horizontalWeight + vertical * (1 - horizontalWeight);
+      }
+    }
+  }
+  context.putImageData(result, x, y);
+}
