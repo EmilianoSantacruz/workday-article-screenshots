@@ -45,7 +45,15 @@ Open http://localhost:4173. Electron loads the same editor and provides the desk
 
 For macOS signing and notarization, configure `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_BASE64` (the base64-encoded `.p8` key), `APPLE_API_KEY_ID`, and `APPLE_API_ISSUER` in Actions. The Windows workflow accepts `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD` for compatible code-signing certificates. Unsigned installers can trigger warnings or be blocked on managed devices.
 
-**GitHub Pages** can host the web editor. In **Settings → Pages**, choose **Deploy from a branch** and select **gh-pages** and **/ (root)**. The `gh-pages` branch contains only the static editor. To update it after a change to `main`, run `git subtree split --prefix=web` and push the printed commit to `origin` at `refs/heads/gh-pages`. Alternatively, set the publishing source to **GitHub Actions** and run **Publish web editor**. GitHub provides the URL after deployment.
+**GitHub Pages** can host the web editor. In **Settings → Pages**, choose **Deploy from a branch** and select **gh-pages** and **/ (root)**. The `gh-pages` branch contains only the static editor. To publish a later version from `main`, run:
+
+```sh
+git fetch origin main gh-pages
+pages_commit="$(git commit-tree origin/main:web -p origin/gh-pages -m 'Update Pages editor')"
+git push origin "$pages_commit:refs/heads/gh-pages"
+```
+
+Alternatively, set the publishing source to **GitHub Actions** and run **Publish web editor**. GitHub provides the URL after deployment.
 
 ## Design and references
 
