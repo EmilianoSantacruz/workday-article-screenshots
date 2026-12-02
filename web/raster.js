@@ -37,13 +37,119 @@ function resizeCanvas(canvas, { width, height }) {
   if (canvas.height !== height) canvas.height = height;
 }
 
-function drawImageOperations(image, original, operations) {
+function resizeRaster(source, context) {
+  const { width, height } = context.canvas;
+  const filteredWidth = Math.min(source.width, width);
+  const filteredHeight = Math.min(source.height, height);
+  if (filteredWidth === source.width && filteredHeight === source.height) {
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(source, 0, 0, width, height);
+    return;
+  }
+  // Reduce first when an unlocked resize also enlarges the other axis.
+  const intermediate = filteredWidth === width && filteredHeight === height ? null : document.createElement('canvas');
+  if (intermediate) resizeCanvas(intermediate, { width: filteredWidth, height: filteredHeight });
+  const reduction = intermediate?.getContext('2d') || context;
+  const input = source.getContext('2d').getImageData(0, 0, source.width, source.height);
+  const output = reduction.createImageData(filteredWidth, filteredHeight);
+  filterRaster(input, output);
+  reduction.putImageData(output, 0, 0);
+  if (intermediate) {
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(intermediate, 0, 0, width, height);
+    intermediate.width = 0;
+  }
+}
+
+function lanczosWeights(inputSize, outputSize) {
+  if (inputSize === outputSize) return Array.from({ length: outputSize }, (_, first) => ({ first, weights: [1] }));
+  const scale = inputSize / outputSize;
+  // Lanczos-3 weights, widened for reduction to avoid aliasing.
+  return Array.from({ length: outputSize }, (_, index) => {
+    const center = (index + 0.5) * scale - 0.5;
+    const first = Math.max(0, Math.ceil(center - 3 * scale));
+    const last = Math.min(inputSize - 1, Math.floor(center + 3 * scale));
+    const weights = new Float32Array(last - first + 1);
+    let sum = 0;
+    for (let tap = 0; tap < weights.length; tap++) {
+      const angle = Math.PI * (first + tap - center) / scale;
+      const weight = angle === 0 ? 1 : Math.sin(angle) * Math.sin(angle / 3) / (angle * angle / 3);
+      weights[tap] = weight;
+      sum += weight;
+    }
+    for (let tap = 0; tap < weights.length; tap++) weights[tap] /= sum;
+    return { first, weights };
+  });
+}
+
+function filterRasterRow(source, row, columns) {
+  const filtered = new Float32Array(columns.length * 4);
+  for (let x = 0; x < columns.length; x++) {
+    const { first, weights } = columns[x];
+    const target = x * 4;
+    let red = 0, green = 0, blue = 0, opacity = 0;
+    let sample = (row * source.width + first) * 4;
+    for (const weight of weights) {
+      // Filtering premultiplied colors keeps the transparent corners free of fringes.
+      const alpha = source.data[sample + 3];
+      const colorWeight = weight * alpha / 255;
+      red += colorWeight * source.data[sample];
+      green += colorWeight * source.data[sample + 1];
+      blue += colorWeight * source.data[sample + 2];
+      opacity += weight * alpha;
+      sample += 4;
+    }
+    filtered[target] = red;
+    filtered[target + 1] = green;
+    filtered[target + 2] = blue;
+    filtered[target + 3] = opacity;
+  }
+  return filtered;
+}
+
+function filterRaster(source, output) {
+  const columns = lanczosWeights(source.width, output.width);
+  const rows = lanczosWeights(source.height, output.height);
+  const cache = new Map();
+  const filtered = new Float32Array(output.width * 4);
+  for (let y = 0; y < output.height; y++) {
+    const { first, weights } = rows[y];
+    for (const row of cache.keys()) if (row < first) cache.delete(row);
+    filtered.fill(0);
+    for (let tap = 0; tap < weights.length; tap++) {
+      const row = first + tap;
+      const samples = cache.get(row) || filterRasterRow(source, row, columns);
+      if (row >= (rows[y + 1]?.first ?? source.height)) cache.set(row, samples);
+      for (let i = 0; i < filtered.length; i++) filtered[i] += weights[tap] * samples[i];
+    }
+    const start = y * filtered.length;
+    for (let i = 0; i < filtered.length; i += 4) {
+      const alpha = filtered[i + 3];
+      if (alpha <= 0.5) continue;
+      const colorScale = 255 / alpha;
+      output.data[start + i] = filtered[i] * colorScale;
+      output.data[start + i + 1] = filtered[i + 1] * colorScale;
+      output.data[start + i + 2] = filtered[i + 2] * colorScale;
+      output.data[start + i + 3] = alpha;
+    }
+  }
+}
+
+function drawImageOperations(image, original, operations, qualityResize = false, resizeCache) {
   // Alternate between two canvases for operations that change the image geometry.
   let frame = document.createElement('canvas');
   let spare = document.createElement('canvas');
-  resizeCanvas(frame, original);
-  frame.getContext('2d').drawImage(image, 0, 0);
-  for (const [index, operation] of operations.entries()) {
+  const lastResize = resizeCache ? operations.findLastIndex(({ tool }) => tool === 'resize') : -1;
+  const checkpoint = resizeCache?.checkpoint;
+  const cached = checkpoint?.image === image && checkpoint.prefix.length === lastResize + 1
+    && checkpoint.prefix.every((operation, index) => operation === operations[index]);
+  const base = cached ? checkpoint.frame : image;
+  resizeCanvas(frame, cached ? base : original);
+  frame.getContext('2d').drawImage(base, 0, 0);
+  for (let index = cached ? lastResize + 1 : 0; index < operations.length; index++) {
+    const operation = operations[index];
     // Resample uninterrupted resize runs once, directly from the earlier pixels.
     if (operation.tool === 'resize' && operations[index + 1]?.tool === 'resize') continue;
     if (operation.size) {
@@ -51,15 +157,29 @@ function drawImageOperations(image, original, operations) {
       const context = spare.getContext('2d');
       context.clearRect(0, 0, spare.width, spare.height);
       context.save();
-      const transform = operation.tool === 'resize'
-        ? new DOMMatrix().scale(operation.size.width / frame.width, operation.size.height / frame.height)
-        : transformFor(operation);
-      context.setTransform(transform);
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(frame, 0, 0);
+      if (operation.tool === 'resize' && qualityResize) {
+        resizeRaster(frame, context);
+      } else {
+        const transform = operation.tool === 'resize'
+          ? new DOMMatrix().scale(operation.size.width / frame.width, operation.size.height / frame.height)
+          : transformFor(operation);
+        context.setTransform(transform);
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = 'high';
+        context.drawImage(frame, 0, 0);
+      }
       context.restore();
       [frame, spare] = [spare, frame];
+      // Reuse the resized pixels when annotations added after the resize change.
+      if (qualityResize && index === lastResize && frame.width * frame.height <= 4_000_000) {
+        let resized = frame;
+        if (index < operations.length - 1) {
+          resized = document.createElement('canvas');
+          resizeCanvas(resized, frame);
+          resized.getContext('2d').drawImage(frame, 0, 0);
+        }
+        resizeCache.checkpoint = { image, prefix: operations.slice(0, index + 1), frame: resized };
+      }
     } else {
       drawAnnotation(frame.getContext('2d'), operation);
     }
