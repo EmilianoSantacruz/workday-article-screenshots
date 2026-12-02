@@ -1,7 +1,7 @@
 'use strict';
 
 const toolHints = {
-  select: 'Click an annotation to select it, then drag to move it.',
+  select: 'Click to select. Drag over empty space to select multiple objects.',
   crop: 'Drag to crop. Arrow keys fine-tune the corner, including while dragging.',
   arrow: 'Drag from the start to the arrow tip.',
   line: 'Drag to draw a straight line.',
@@ -16,7 +16,7 @@ const toolHints = {
   spotlight: 'Drag over the area to keep unchanged. Adjust the tone outside it.',
   text: 'Click where you want to place the text.',
   step: 'Click to add the next step number.',
-  redact: 'Drag to cover an area with an opaque block.',
+  callout: 'Click to add an instruction label with a colored background.',
   erase: 'Drag over an item to replace it with the surrounding background.',
   clone: 'Step 1 of 2 · Drag over the part of the screenshot you want to copy.',
   pixelate: 'Drag over an area to pixelate it.',
@@ -35,7 +35,9 @@ class CaptureEditor {
     this.onChange = onChange;
     this.requestText = requestText;
     this.report = report;
-    this.tool = 'ellipse';
+    this.tool = 'rounded-rectangle';
+    this.lastShape = this.tool;
+    this.selectedIds = new Set();
     this.colors = { regular: defaultRed, highlight: defaultRed };
     this.width = 6;
     this.filled = false;
@@ -45,6 +47,11 @@ class CaptureEditor {
     this.position = 0;
     this.frame = 0;
     this.draft = null;
+    this.surface = document.getElementById('canvas-surface');
+    this.selectionOverlay = document.getElementById('selection-overlay');
+    this.selectionFrame = this.selectionOverlay.querySelector('.selection-frame');
+    this.handles = [...this.selectionOverlay.querySelectorAll('[data-resize-handle]')];
+    this.resizeHandles = [];
     this.magnifier = new CropMagnifier(document.getElementById('crop-loupe'));
     this.revisions = [{ operations: [], border: null }];
     this.savedRevision = this.revision;
@@ -55,15 +62,21 @@ class CaptureEditor {
       this.fit();
       this.queueRender();
     }).observe(stage);
-    canvas.addEventListener('pointerdown', (event) => this.start(event));
-    canvas.addEventListener('pointermove', (event) => this.move(event));
-    canvas.addEventListener('pointerup', (event) => this.finish(event));
-    canvas.addEventListener('pointercancel', () => this.cancel());
-    canvas.addEventListener('lostpointercapture', () => this.cancel());
-    canvas.addEventListener('pointerleave', () => {
+    this.surface.addEventListener('pointerdown', (event) => this.start(event));
+    this.surface.addEventListener('pointermove', (event) => this.move(event));
+    this.surface.addEventListener('pointerup', (event) => this.finish(event));
+    this.surface.addEventListener('pointercancel', () => this.cancel());
+    this.surface.addEventListener('lostpointercapture', () => this.cancel());
+    this.surface.addEventListener('pointerleave', () => {
       this.hover = null;
       this.loupeScroll = 0;
       this.queueRender(true);
+    });
+    this.surface.addEventListener('dblclick', (event) => {
+      if (event.target.closest('[data-resize-handle]') || event.altKey) return;
+      const annotation = this.hit(this.point(event))?.operation;
+      if (annotation?.tool !== 'text') return;
+      this.requestText((value) => this.editAnnotation(annotation.id, value), annotation);
     });
     stage.addEventListener('scroll', () => {
       if (this.tool !== 'crop') return;
@@ -99,7 +112,9 @@ class CaptureEditor {
   get operations() { return this.revision.operations; }
   get border() { return this.revision.border; }
   get inset() { return this.border?.thickness || 0; }
-  get selected() { return this.operations.find((operation) => operation.id === this.selectedId && operation.id !== undefined); }
+  get selected() {
+    if (this.selectedIds.size === 1) return this.operations.find((operation) => this.selectedIds.has(operation.id));
+  }
   get contentSize() { return this.operations.findLast((operation) => operation.size)?.size || this.original; }
   get bounds() {
     const { width, height } = this.contentSize;
@@ -108,6 +123,7 @@ class CaptureEditor {
 
   colorFor(tool) { return this.colors[tool === 'highlight' ? 'highlight' : 'regular']; }
   get hint() {
+    if (this.selectedIds.size > 1) return 'Drag a selected object to move everything together.';
     if (this.selected) return 'Drag to move. Drag a handle to resize.';
     if (this.tool === 'crop' && this.cropAnchor) return 'Move the second corner with the arrow keys. Press Enter to crop.';
     if (this.tool === 'clone' && this.cloneSource) return 'Step 2 of 2 · Move the preview, then click to place the copy.';
@@ -128,13 +144,14 @@ class CaptureEditor {
     this.colors = { regular: defaultRed, highlight: defaultRed };
     this.width = 6;
     this.filled = false;
+    this.lastShape = 'rounded-rectangle';
     this.frameCache = null;
     this.select(tool);
   }
 
   select(tool) {
     this.draft = null;
-    this.selectedId = undefined;
+    this.selectedIds.clear();
     this.cloneSource = null;
     this.hover = null;
     this.cropCursor = null;
@@ -142,16 +159,17 @@ class CaptureEditor {
     this.loupeScroll = 0;
     this.loupeGesture = null;
     this.spotlightPreview = null;
-    this.canvas.style.cursor = '';
+    this.canvas.removeAttribute('data-object-hover');
+    if (shapeTools.has(tool)) this.lastShape = tool;
     this.tool = tool;
     this.update();
   }
 
   deselect() {
     this.draft = null;
-    this.selectedId = undefined;
+    this.selectedIds.clear();
     this.spotlightPreview = null;
-    this.canvas.style.cursor = '';
+    this.canvas.removeAttribute('data-object-hover');
     this.update();
   }
 
@@ -172,7 +190,8 @@ class CaptureEditor {
 
   addAnnotation(operation) {
     operation.id = ++this.nextId;
-    this.selectedId = operation.id;
+    this.selectedIds = new Set([operation.id]);
+    this.tool = 'select';
     this.append(operation);
   }
 
@@ -190,7 +209,7 @@ class CaptureEditor {
   }
 
   enlargeClone() {
-    const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
+    const layer = this.layers().find(({ operation }) => operation.id === this.selected?.id);
     if (!layer?.operation.clone) return;
     const { operation, inverse } = layer;
     const { x, y, width, height } = operation.box;
@@ -214,10 +233,20 @@ class CaptureEditor {
   }
 
   deleteSelected() {
-    if (!this.selected) return;
-    const id = this.selectedId;
-    this.selectedId = undefined;
-    this.commit({ ...this.revision, operations: this.operations.filter((operation) => operation.id !== id) });
+    if (!this.selectedIds.size) return;
+    const operations = this.operations.filter((operation) => !this.selectedIds.has(operation.id));
+    this.selectedIds.clear();
+    this.commit({ ...this.revision, operations });
+  }
+
+  selectAll() {
+    this.draft = null;
+    this.tool = 'select';
+    this.cropAnchor = null;
+    this.cropCursor = null;
+    this.cloneSource = null;
+    this.selectedIds = new Set(this.layers().map(({ operation }) => operation.id));
+    this.update();
   }
 
   setStyle(key, value) {
@@ -239,7 +268,7 @@ class CaptureEditor {
       this.queueRender();
     }
     if (this.selected?.tool === 'spotlight') {
-      this.editAnnotation(this.selectedId, { [key]: value });
+      this.editAnnotation(this.selected.id, { [key]: value });
     } else if (key === 'shape') {
       this.spotlightShape = value;
       this.update();
@@ -251,7 +280,7 @@ class CaptureEditor {
 
   previewSpotlightTone(tone) {
     if (this.selected?.tool !== 'spotlight') return;
-    this.spotlightPreview = { id: this.selectedId, tone };
+    this.spotlightPreview = { id: this.selected.id, tone };
     this.queueRender();
   }
 
@@ -309,7 +338,8 @@ class CaptureEditor {
     this.spotlightPreview = null;
     this.cloneSource = null;
     this.position = next;
-    if (!this.selected) this.selectedId = undefined;
+    const ids = new Set(this.operations.map(({ id }) => id));
+    this.selectedIds = new Set([...this.selectedIds].filter((id) => ids.has(id)));
     this.update();
   }
 
@@ -347,15 +377,14 @@ class CaptureEditor {
     for (let index = this.operations.length - 1; index >= 0; index--) {
       const operation = this.operations[index];
       if (operation.size) matrix = matrix.multiply(transformFor(operation));
-      else layers.push({ operation, index, matrix, inverse: matrix.inverse() });
+      else layers.push({ operation, matrix, inverse: matrix.inverse() });
     }
     return layers;
   }
 
-  hit(point, id) {
+  hit(point) {
     const context = this.canvas.getContext('2d');
     return this.layers().find(({ operation, inverse }) => {
-      if (id !== undefined && id !== operation.id) return false;
       const originalPoint = inverse.transformPoint(point);
       const tolerance = 6 / this.scale * Math.max(Math.hypot(inverse.a, inverse.b), Math.hypot(inverse.c, inverse.d));
       return hitsAnnotation(context, operation, originalPoint, tolerance);
@@ -366,34 +395,48 @@ class CaptureEditor {
     if (!this.image || event.button !== 0 || this.draft) return;
     const point = this.point(event);
     const { width, height } = this.contentSize;
-    if (point.x < 0 || point.y < 0 || point.x > width || point.y > height) {
+    const handleElement = event.target.closest('[data-resize-handle]');
+    const handle = handleElement && this.resizeHandles[Number(handleElement.dataset.resizeHandle)];
+    if (!handle && (point.x < 0 || point.y < 0 || point.x > width || point.y > height)) {
       this.deselect();
+      return;
+    }
+
+    const layer = handle ? this.layers().find(({ operation }) => operation.id === this.selected?.id)
+      : (this.tool === 'select' || !event.altKey) && this.hit(point);
+    if (layer) {
+      const { id } = layer.operation;
+      this.tool = 'select';
+      this.cloneSource = null;
+      this.cropCursor = null;
+      this.cropAnchor = null;
+      if (event.shiftKey && !handle) {
+        if (!this.selectedIds.delete(id)) this.selectedIds.add(id);
+      } else {
+        if (!this.selectedIds.has(id)) this.selectedIds = new Set([id]);
+        const rect = this.canvas.getBoundingClientRect();
+        const scale = { x: this.bounds.width / rect.width, y: this.bounds.height / rect.height };
+        const layers = this.layers().filter(({ operation }) => this.selectedIds.has(operation.id));
+        this.surface.setPointerCapture(event.pointerId);
+        this.draft = {
+          moving: true, layers, handle, scale, clientX: event.clientX, clientY: event.clientY,
+          delta: { x: 0, y: 0 }, pointer: event.pointerId,
+        };
+      }
+      this.update();
+      return;
+    }
+
+    if (!event.shiftKey || this.tool !== 'select') this.deselect();
+    if (this.tool === 'select') {
+      this.surface.setPointerCapture(event.pointerId);
+      this.draft = { tool: 'marquee', start: point, end: point, pointer: event.pointerId };
       return;
     }
     if (this.tool === 'crop') {
       this.cropCursor = null;
       this.cropAnchor = null;
       this.onChange();
-    }
-    if (this.selected || this.tool === 'select') {
-      const selectedLayer = this.selected && this.layers().find(({ operation }) => operation.id === this.selectedId);
-      const handle = selectedLayer && this.resizeHandle(selectedLayer, point);
-      const current = handle ? selectedLayer : this.selected && this.hit(point, this.selectedId);
-      const layer = current || (this.tool === 'select' && this.hit(point));
-      if (layer) {
-        const rect = this.canvas.getBoundingClientRect();
-        const scale = { x: this.bounds.width / rect.width, y: this.bounds.height / rect.height };
-        this.selectedId = layer.operation.id;
-        this.canvas.setPointerCapture(event.pointerId);
-        this.draft = {
-          moving: true, layer, handle, scale, clientX: event.clientX, clientY: event.clientY,
-          delta: { x: 0, y: 0 }, pointer: event.pointerId,
-        };
-        this.update();
-        return;
-      }
-      this.deselect();
-      if (this.tool === 'select') return;
     }
 
     if (this.tool === 'clone' && this.cloneSource) {
@@ -402,11 +445,14 @@ class CaptureEditor {
     }
 
     const style = { color: this.colorFor(this.tool), width: this.width, filled: this.filled };
-    if (this.tool === 'text') {
+    if (this.tool === 'text' || this.tool === 'callout') {
       const image = this.image;
+      const initial = this.tool === 'callout'
+        ? { ...style, callout: true, color: '#ffffff', textStyle: { outlineWidth: 0 } }
+        : style;
       this.requestText((text) => {
         if (this.image === image) this.addAnnotation({ tool: 'text', start: point, ...style, ...text });
-      }, style);
+      }, initial);
       return;
     }
     if (this.tool === 'step') {
@@ -414,7 +460,7 @@ class CaptureEditor {
       this.addAnnotation({ tool: 'step', start: point, number, ...style });
       return;
     }
-    this.canvas.setPointerCapture(event.pointerId);
+    this.surface.setPointerCapture(event.pointerId);
     const start = this.tool === 'ellipse' ? { x: Math.round(point.x), y: Math.round(point.y) } : point;
     this.draft = { tool: this.tool, start, end: start, pointer: event.pointerId, ...style };
     if (this.tool === 'crop') {
@@ -438,26 +484,15 @@ class CaptureEditor {
       this.queueRender(this.tool === 'crop' && !cropDrag && !hadCursor && !this.cropAnchor);
     }
     if (this.draft?.pointer !== event.pointerId) {
-      if (this.selected) {
-        const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
-        const handle = this.resizeHandle(layer, this.point(event));
-        let cursor = '';
-        if (handle?.endpoint) cursor = 'crosshair';
-        else if (handle) {
-          const point = layer.matrix.transformPoint(handle.point);
-          const anchor = layer.matrix.transformPoint(handle.anchor);
-          cursor = (point.x - anchor.x) * (point.y - anchor.y) >= 0 ? 'nwse-resize' : 'nesw-resize';
-        }
-        this.canvas.style.cursor = cursor;
-      }
+      const canSelect = this.image && (this.tool === 'select' || !event.altKey);
+      const point = canSelect && this.point(event);
+      this.canvas.toggleAttribute('data-object-hover', Boolean(point && point.x >= 0 && point.y >= 0
+        && point.x <= this.contentSize.width && point.y <= this.contentSize.height && this.hit(point)));
       return;
     }
     if (this.draft.moving) {
-      const { layer, scale, clientX, clientY } = this.draft;
-      const { a, b, c, d } = layer.inverse;
-      const x = (event.clientX - clientX) * scale.x;
-      const y = (event.clientY - clientY) * scale.y;
-      this.draft.delta = { x: a * x + c * y, y: b * x + d * y };
+      const { scale, clientX, clientY } = this.draft;
+      this.draft.delta = { x: (event.clientX - clientX) * scale.x, y: (event.clientY - clientY) * scale.y };
       this.draft.shift = event.shiftKey;
     } else {
       const point = this.clamp(this.point(event));
@@ -487,15 +522,25 @@ class CaptureEditor {
     const { pointer, ...operation } = this.draft;
     this.cancel();
     if (operation.moving) {
-      const { layer, delta, handle } = operation;
-      if (handle && Math.hypot(delta.x, delta.y) >= 0.05) {
-        this.changeAnnotation(layer.operation, this.draggedAnnotation(operation));
-      } else if (!handle) {
-        this.moveAnnotation(layer.operation, delta);
-      }
+      const { layers, delta, handle, shift } = operation;
+      if (Math.hypot(delta.x, delta.y) >= 0.05) this.commitMoves(layers, delta, handle, shift);
       return;
     }
     const { start, end, points, tool } = operation;
+    if (tool === 'marquee') {
+      const box = selectionBox(start, end);
+      if (Math.hypot(end.x - start.x, end.y - start.y) * this.scale >= 3) {
+        for (const layer of this.layers()) {
+          const bounds = this.visibleAnnotationBounds(layer);
+          if (bounds && bounds.x < box.x + box.width && bounds.x + bounds.width > box.x
+            && bounds.y < box.y + box.height && bounds.y + bounds.height > box.y) {
+            this.selectedIds.add(layer.operation.id);
+          }
+        }
+        this.update();
+      }
+      return;
+    }
     if (tool === 'arrow' || tool === 'line' || tool === 'pen') {
       if ((points?.length || 0) > 1 || Math.hypot(end.x - start.x, end.y - start.y) >= 2) this.addAnnotation(operation);
       return;
@@ -526,38 +571,30 @@ class CaptureEditor {
     this.addAnnotation(operation);
   }
 
-  moveAnnotation(operation, delta) {
-    if (Math.hypot(delta.x, delta.y) < 0.05) return;
-    this.changeAnnotation(operation, translateAnnotation(operation, delta));
-  }
-
-  changeAnnotation(operation, moved) {
-    if (operation.tool === 'erase' && !canErase(moved.box, operation.imageSize)) {
-      this.report(new Error('Leave some surrounding background for Smart Erase to sample.'));
-      return;
-    }
-    this.editAnnotation(operation.id, moved);
-  }
-
-  resizeHandle(layer, point) {
-    const operation = layer.operation;
-    const context = this.canvas.getContext('2d');
-    return annotationHandles(context, operation).find(({ point: handle }) => {
-      const target = layer.matrix.transformPoint(handle);
-      return Math.hypot(target.x - point.x, target.y - point.y) <= 8 / this.scale;
+  movedLayers(layers, delta, handle, shift) {
+    return layers.map((layer) => {
+      const { a, b, c, d } = layer.inverse;
+      const ownDelta = { x: a * delta.x + c * delta.y, y: b * delta.x + d * delta.y };
+      const operation = handle
+        ? resizeAnnotation(layer.operation, handle, ownDelta, shift)
+        : translateAnnotation(layer.operation, ownDelta);
+      return { ...layer, operation };
     });
   }
 
-  draggedAnnotation({ layer, delta, handle, shift }) {
-    if (!handle) return translateAnnotation(layer.operation, delta);
-    return resizeAnnotation(layer.operation, handle, delta, shift);
+  commitMoves(layers, delta, handle, shift) {
+    const moved = this.movedLayers(layers, delta, handle, shift);
+    if (moved.some(({ operation }) => operation.tool === 'erase' && !canErase(operation.box, operation.imageSize))) {
+      this.report(new Error('Leave some surrounding background for Smart Erase to sample.'));
+      return;
+    }
+    const changes = new Map(moved.map(({ operation }) => [operation.id, operation]));
+    this.commit({ ...this.revision, operations: this.operations.map((operation) => changes.get(operation.id) || operation) });
   }
 
   nudge(x, y) {
-    const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
-    if (!layer) return;
-    const { a, b, c, d } = layer.inverse;
-    this.moveAnnotation(layer.operation, { x: a * x + c * y, y: b * x + d * y });
+    const layers = this.layers().filter(({ operation }) => this.selectedIds.has(operation.id));
+    if (layers.length) this.commitMoves(layers, { x, y });
   }
 
   cancel() {
@@ -569,7 +606,7 @@ class CaptureEditor {
 
   cancelSelection() {
     if (this.draft) this.cancel();
-    else if (this.selected) this.deselect();
+    else if (this.selectedIds.size) this.deselect();
     else if (this.cropAnchor || this.cropCursor) {
       this.cropAnchor = null;
       this.cropCursor = null;
@@ -594,9 +631,9 @@ class CaptureEditor {
     });
   }
 
-  frameFor(skipped = -1) {
-    if (this.frameCache?.operations !== this.operations || this.frameCache.skipped !== skipped) {
-      this.frameCache = { operations: this.operations, skipped, frame: drawImageOperations(this.image, this.original, this.operations, skipped) };
+  frameFor() {
+    if (this.frameCache?.operations !== this.operations) {
+      this.frameCache = { operations: this.operations, frame: drawImageOperations(this.image, this.original, this.operations) };
     }
     return this.frameCache.frame;
   }
@@ -604,12 +641,19 @@ class CaptureEditor {
   renderPreview() {
     const moving = this.draft?.moving ? this.draft : null;
     const visibleMove = moving && Math.hypot(moving.delta.x, moving.delta.y) >= 0.05;
-    const skip = visibleMove ? moving.layer.index : -1;
+    const selected = visibleMove
+      ? this.movedLayers(moving.layers, moving.delta, moving.handle, moving.shift)
+      : this.selectedIds.size ? this.layers().filter(({ operation }) => this.selectedIds.has(operation.id)) : [];
+    const changes = new Map();
+    if (visibleMove) for (const { operation } of selected) changes.set(operation.id, operation);
     const preview = this.spotlightPreview;
-    const frame = preview
-      ? drawImageOperations(this.image, this.original, this.operations.map((operation) =>
-        operation.id === preview.id ? { ...operation, tone: preview.tone } : operation), skip)
-      : this.frameFor(skip);
+    if (preview) {
+      const operation = this.operations.find(({ id }) => id === preview.id);
+      if (operation) changes.set(preview.id, { ...operation, tone: preview.tone });
+    }
+    const frame = changes.size
+      ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
+      : this.frameFor();
     paintOutput(this.canvas, frame, this.border);
     const context = this.canvas.getContext('2d');
     context.save();
@@ -618,25 +662,18 @@ class CaptureEditor {
     context.beginPath();
     context.rect(0, 0, width, height);
     context.clip();
-    if (visibleMove) {
-      const { layer } = moving;
-      const moved = this.draggedAnnotation(moving);
-      context.save();
-      context.setTransform(new DOMMatrix().translate(this.inset, this.inset).multiply(layer.matrix));
-      if (!regionEffects.has(moved.tool)) drawAnnotation(context, moved);
-      context.restore();
-      this.drawSelection(context, moved, layer.matrix);
-    } else if (this.draft && !moving) {
+    if (this.draft && !moving) {
       const draft = this.draft;
       const box = selectionBox(draft.start, draft.end);
-      if (draft.tool === 'crop' || draft.tool === 'clone' || regionEffects.has(draft.tool)) {
+      if (draft.tool === 'marquee') {
+        context.fillStyle = '#0072ce22';
+        context.fillRect(box.x, box.y, box.width, box.height);
+        this.drawRegionPreview(context, box, false);
+      } else if (draft.tool === 'crop' || draft.tool === 'clone' || regionEffects.has(draft.tool)) {
         this.drawRegionPreview(context, box, draft.tool === 'crop');
       } else {
         drawAnnotation(context, { ...draft, box });
       }
-    } else if (this.selected) {
-      const layer = this.layers().find(({ operation }) => operation.id === this.selectedId);
-      this.drawSelection(context, layer.operation, layer.matrix);
     }
     if (this.tool === 'crop') {
       if (this.cropAnchor) this.drawRegionPreview(context, this.keyboardCropBox(), true);
@@ -659,6 +696,7 @@ class CaptureEditor {
     }
     if (this.tool === 'clone' && this.cloneSource) this.drawClonePreview(context);
     context.restore();
+    this.showSelection(selected);
   }
 
   drawRegionPreview(context, { x, y, width, height }, shaded) {
@@ -675,33 +713,51 @@ class CaptureEditor {
     context.strokeRect(x, y, width, height);
   }
 
-  drawSelection(context, operation, matrix) {
-    const { x, y, width, height } = annotationBounds(context, operation);
-    const corners = [
-      { x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height },
-    ].map((point) => matrix.transformPoint(point));
-    const units = 1 / this.scale;
-    context.beginPath();
-    for (const [index, point] of corners.entries()) {
-      if (index === 0) context.moveTo(point.x, point.y);
-      else context.lineTo(point.x, point.y);
-    }
-    context.closePath();
-    context.lineWidth = 3 * units;
-    context.strokeStyle = '#fff';
-    context.stroke();
-    context.setLineDash([4 * units, 3 * units]);
-    context.strokeStyle = '#0062b8';
-    context.lineWidth = 1.5 * units;
-    context.stroke();
-    context.setLineDash([]);
-    for (const { point } of annotationHandles(context, operation)) {
-      const handle = matrix.transformPoint(point);
-      const side = 8 * units;
-      context.fillStyle = '#fff';
-      context.fillRect(handle.x - side / 2, handle.y - side / 2, side, side);
-      context.strokeRect(handle.x - side / 2, handle.y - side / 2, side, side);
-    }
+  visibleAnnotationBounds({ operation, matrix }) {
+    const ink = annotationInkBounds(this.canvas.getContext('2d'), operation);
+    const corners = boxCorners(ink).map((point) => matrix.transformPoint(point));
+    const { width, height } = this.contentSize;
+    const left = Math.max(0, Math.min(...corners.map(({ x }) => x)));
+    const top = Math.max(0, Math.min(...corners.map(({ y }) => y)));
+    const right = Math.min(width, Math.max(...corners.map(({ x }) => x)));
+    const bottom = Math.min(height, Math.max(...corners.map(({ y }) => y)));
+    return right >= left && bottom >= top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+  }
+
+  showSelection(layers) {
+    const boxes = layers.map((layer) => this.visibleAnnotationBounds(layer)).filter(Boolean);
+    this.selectionOverlay.hidden = !boxes.length;
+    this.resizeHandles = [];
+    if (!boxes.length) return;
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = rect.width / this.bounds.width;
+    const sy = rect.height / this.bounds.height;
+    // A screen-space gap keeps the frame and handles clear of the painted pixels at every zoom.
+    const gap = 7;
+    const left = (Math.min(...boxes.map(({ x }) => x)) + this.inset) * sx - gap;
+    const top = (Math.min(...boxes.map(({ y }) => y)) + this.inset) * sy - gap;
+    const right = (Math.max(...boxes.map(({ x, width }) => x + width)) + this.inset) * sx + gap;
+    const bottom = (Math.max(...boxes.map(({ y, height }) => y + height)) + this.inset) * sy + gap;
+    this.selectionFrame.style.left = `${left}px`;
+    this.selectionFrame.style.top = `${top}px`;
+    this.selectionFrame.style.width = `${right - left}px`;
+    this.selectionFrame.style.height = `${bottom - top}px`;
+    if (layers.length === 1) this.resizeHandles = annotationHandles(this.canvas.getContext('2d'), layers[0].operation);
+    this.handles.forEach((element, index) => {
+      const handle = this.resizeHandles[index];
+      element.hidden = !handle;
+      if (!handle) return;
+      const { matrix, operation } = layers[0];
+      const point = matrix.transformPoint(handle.point);
+      const other = matrix.transformPoint(handle.endpoint ? operation[handle.endpoint === 'start' ? 'end' : 'start'] : handle.anchor);
+      const dx = point.x - other.x;
+      const dy = point.y - other.y;
+      const x = !dx ? (left + right) / 2 : dx < 0 ? left : right;
+      const y = !dy ? (top + bottom) / 2 : dy < 0 ? top : bottom;
+      element.style.left = `${x}px`;
+      element.style.top = `${y}px`;
+      element.style.cursor = handle.endpoint ? 'crosshair' : dx * dy >= 0 ? 'nwse-resize' : 'nesw-resize';
+    });
   }
 
   drawClonePreview(context) {
@@ -857,6 +913,10 @@ function circleEnd(start, end, bounds) {
     yDirection > 0 ? bounds.height - start.y : start.y,
   );
   return { x: start.x + xDirection * radius, y: start.y + yDirection * radius };
+}
+
+function boxCorners({ x, y, width, height }) {
+  return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
 }
 
 function annotationHandles(context, operation) {

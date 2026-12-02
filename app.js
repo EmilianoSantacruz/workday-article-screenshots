@@ -2,7 +2,6 @@
 
 const icons = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a2.9 2.9 0 1 1 4.9 2.1c-1.5 1.1-2 1.4-2 2.6m0 2.8v.1"/>',
-  screen: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
@@ -23,7 +22,7 @@ const icons = {
   spotlight: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="12" r="4"/><path d="m4 9 5-5m6 16 5-5"/>',
   text: '<path d="M5 6V4h14v2m-7-2v16m-3 0h6"/>',
   step: '<circle cx="12" cy="12" r="8.5"/><path d="m10 10 2-2v8m-2 0h4"/>',
-  redact: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 12h10" stroke-width="4"/>',
+  callout: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M8 9v.1M8 12h8m-8 3h5"/>',
   erase: '<path d="m3 15 10-10a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H7Zm5-5 9 9m-4 0h8"/>',
   clone: '<path d="M4 20h16v-4H4zm5-4v-4a4 4 0 1 1 6 0v4m-9 5h12"/>',
   blur: '<path d="M12 3c2 3 6 6.8 6 10.5a6 6 0 0 1-12 0C6 9.8 10 6 12 3Z"/><path d="M9 14a3 3 0 0 0 3 3"/>',
@@ -49,7 +48,6 @@ const get = (id) => document.getElementById(id);
 const desktop = window.workdayDesktop;
 const stage = get('stage');
 const canvas = get('canvas');
-const sourceDialog = get('source-dialog');
 const textDialog = get('text-dialog');
 const borderDialog = get('border-dialog');
 const resizeDialog = get('resize-dialog');
@@ -59,10 +57,8 @@ const shapeMenu = get('shapes');
 const shapeOptions = get('shape-options');
 const shapeButtons = [...shapeOptions.querySelectorAll('[data-shape]')];
 for (const button of shapeButtons) toolNames.set(button.dataset.shape, button.getAttribute('aria-label'));
-const captureButtons = document.querySelectorAll('[data-capture]');
-const shortcutTools = { v: 'select', c: 'crop', a: 'arrow', l: 'line', e: 'ellipse', r: 'rectangle', p: 'pen', h: 'highlight', o: 'spotlight', t: 'text', n: 'step', s: 'erase', b: 'redact' };
+const shortcutTools = { v: 'select', c: 'crop', a: 'arrow', l: 'line', e: 'ellipse', r: 'rectangle', p: 'pen', h: 'highlight', o: 'spotlight', t: 'text', n: 'step', s: 'erase', b: 'callout' };
 const arrowKeys = { arrowleft: [-1, 0], arrowup: [0, -1], arrowright: [1, 0], arrowdown: [0, 1] };
-const captureLimits = { width: { max: imageLimit }, height: { max: imageLimit } };
 const mac = /Mac/.test(navigator.platform);
 const modifier = mac ? '⌘' : 'Ctrl';
 const formatNames = { png: 'PNG', jpg: 'JPEG', webp: 'WebP', svg: 'SVG', pdf: 'PDF' };
@@ -73,7 +69,6 @@ let previewFrame = 0;
 let busy = false;
 let exporting = false;
 let dragDepth = 0;
-let sourceRequest = 0;
 
 function notify(message) {
   clearTimeout(toastTimer);
@@ -90,8 +85,9 @@ for (const [value, [label]] of annotationFonts) get('text-font').add(new Option(
 
 function requestText(callback, initial = {}) {
   textCallback = callback;
-  get('text-title').textContent = initial.text ? 'Edit text' : 'Add text';
-  get('text-submit').textContent = initial.text ? 'Save text' : 'Add';
+  const type = initial.callout ? 'callout' : 'text';
+  get('text-title').textContent = `${initial.text ? 'Edit' : 'Add'} ${type}`;
+  get('text-submit').textContent = initial.text ? `Save ${type}` : 'Add';
   const style = annotationTextStyle(initial);
   get('annotation-text').value = initial.text || '';
   get('text-font').value = style.family;
@@ -99,6 +95,8 @@ function requestText(callback, initial = {}) {
   get('text-color').value = initial.color || defaultRed;
   get('text-outline-color').value = style.outlineColor;
   get('text-outline-width').value = style.outlineWidth;
+  get('callout-background').hidden = !initial.callout;
+  get('text-background').value = initial.background || '#002e5d';
   for (const button of textButtons) button.setAttribute('aria-pressed', String(style[button.dataset.textStyle]));
   textDialog.showModal();
   get('annotation-text').focus();
@@ -113,7 +111,12 @@ function readTextFormat() {
     outlineWidth: Math.max(0, Math.min(16, get('text-outline-width').valueAsNumber || 0)),
   };
   for (const button of textButtons) textStyle[button.dataset.textStyle] = button.getAttribute('aria-pressed') === 'true';
-  return { text: get('annotation-text').value.trim(), color: get('text-color').value, textStyle };
+  const format = { text: get('annotation-text').value.trim(), color: get('text-color').value, textStyle };
+  if (!get('callout-background').hidden) {
+    format.callout = true;
+    format.background = get('text-background').value;
+  }
+  return format;
 }
 
 function queueTextPreview() {
@@ -143,13 +146,13 @@ function spotlightValue(tone) {
 
 function updateShapeMenu(tool, selection) {
   const spotlight = tool === 'spotlight';
-  const shape = spotlight ? selection?.shape ?? editor.spotlightShape : editor.tool;
-  const icon = shapeTools.has(shape) ? shape : 'ellipse';
+  const shape = spotlight ? selection?.shape ?? editor.spotlightShape : shapeTools.has(tool) ? tool : editor.lastShape;
+  const icon = shape;
   if (get('shape-icon').dataset.icon !== icon) {
     get('shape-icon').dataset.icon = icon;
     renderIcon(get('shape-icon'));
   }
-  shapeMenu.dataset.active = Boolean(editor.image && (spotlight || shapeTools.has(editor.tool)));
+  shapeMenu.dataset.active = Boolean(editor.image && (spotlight || shapeTools.has(tool)));
   const label = spotlight ? 'Spotlight shape' : 'Shapes';
   shapeMenu.title = label;
   shapeMenu.setAttribute('aria-label', label);
@@ -198,14 +201,15 @@ function sync() {
     button.setAttribute('aria-pressed', String(loaded && button.dataset.tool === editor.tool));
   }
   const selection = editor.selected;
+  const selectedCount = editor.selectedIds.size;
   const tool = selection?.tool || editor.tool;
-  const styled = loaded && styledTools.has(tool);
+  const styled = loaded && selectedCount < 2 && styledTools.has(tool);
   const fillable = shapeTools.has(tool);
   shapeMenu.disabled = !loaded;
   updateShapeMenu(tool, selection);
-  const selectedName = tool === 'image' ? (selection?.clone ? 'Clone' : 'Image') : toolNames.get(tool);
+  const selectedName = selection?.callout ? 'Callout' : tool === 'image' ? (selection?.clone ? 'Clone' : 'Image') : toolNames.get(tool);
   get('properties').hidden = !loaded;
-  get('property-title').textContent = selection ? `${selectedName} selected` : selectedName;
+  get('property-title').textContent = selectedCount > 1 ? `${selectedCount} objects selected` : selection ? `${selectedName} selected` : selectedName;
   get('color-property').hidden = !styled;
   get('color').disabled = !styled;
   const color = selection?.color || editor.colorFor(tool);
@@ -221,10 +225,10 @@ function sync() {
   const tone = selection?.tone ?? editor.spotlightTone;
   get('spotlight-tone').value = tone;
   get('spotlight-value').textContent = spotlightValue(tone);
-  get('selection-actions').hidden = !selection;
+  get('selection-actions').hidden = selectedCount === 0;
   get('edit-text').hidden = selection?.tool !== 'text';
+  get('edit-text').textContent = selection?.callout ? 'Edit callout' : 'Edit text';
   get('enlarge-clone').hidden = !selection?.clone;
-  canvas.dataset.selection = Boolean(selection);
   canvas.dataset.tool = editor.tool;
   for (const action of ['border', 'resize', 'rotate', 'flip', 'insert-image', 'workday-preset']) get(action).disabled = !loaded;
   get('undo').disabled = editor.position === 0;
@@ -245,11 +249,6 @@ function canReplace() {
   return !editor.changed || window.confirm('Replace this image? You have changes you have not exported.');
 }
 
-function setBusy(value) {
-  busy = value;
-  for (const button of captureButtons) button.disabled = value;
-}
-
 async function decodeImage(url) {
   const image = new Image();
   image.src = url;
@@ -264,14 +263,14 @@ async function decodeImage(url) {
 async function openFile(file) {
   if (!file || busy || !canReplace()) return;
   const url = URL.createObjectURL(file);
-  setBusy(true);
+  busy = true;
   try {
-    editor.load(await decodeImage(url), file.name || 'Pasted image', 'ellipse');
+    editor.load(await decodeImage(url), file.name || 'Pasted image', 'rounded-rectangle');
   } catch (error) {
     report(error);
   } finally {
     URL.revokeObjectURL(url);
-    setBusy(false);
+    busy = false;
   }
 }
 
@@ -318,150 +317,6 @@ async function pasteScreenshot() {
   notify('Copy a screenshot, then press ⌘+V on Mac or Ctrl+V on Windows. You can also use Open image.');
 }
 
-function namedCapture() {
-  const date = new Date();
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60000);
-  return 'screenshot-' + local.toISOString().slice(0, 19).replace(/[T:]/g, '-');
-}
-
-function loadCapture(image) {
-  editor.load(image, namedCapture(), 'crop');
-  canvas.focus({ preventScroll: true });
-}
-
-async function showSources() {
-  const request = ++sourceRequest;
-  const list = get('source-list');
-  get('source-title').textContent = 'Choose a display';
-  const message = document.createElement('p');
-  message.textContent = 'Looking for available sources…';
-  list.replaceChildren(message);
-  sourceDialog.showModal();
-  try {
-    const sources = await desktop.sources();
-    if (request !== sourceRequest || !sourceDialog.open) return;
-    if (sources.length === 0) {
-      message.textContent = 'No displays found.';
-      return;
-    }
-    list.replaceChildren(...sources.map((source) => {
-      const button = document.createElement('button');
-      button.className = 'source';
-      if (source.thumbnail) {
-        const image = new Image();
-        image.src = source.thumbnail;
-        image.alt = '';
-        button.append(image);
-      }
-      const label = document.createElement('span');
-      label.textContent = source.name;
-      button.append(label);
-      button.addEventListener('click', async () => {
-        sourceDialog.close();
-        setBusy(true);
-        try {
-          await desktop.beginCapture(source.id);
-          try {
-            loadCapture(await captureFrame(await desktopStream()));
-          } finally {
-            await desktop.endCapture();
-          }
-        } catch (error) {
-          report(error);
-        } finally {
-          setBusy(false);
-        }
-      });
-      return button;
-    }));
-    list.querySelector('button').focus();
-  } catch (error) {
-    if (request !== sourceRequest || !sourceDialog.open) return;
-    sourceDialog.close();
-    report(error);
-  }
-}
-
-async function desktopStream() {
-  let expired = false;
-  let timeout;
-  const request = navigator.mediaDevices.getDisplayMedia({
-    video: captureLimits,
-    audio: false,
-  });
-  try {
-    return await Promise.race([
-      request.then((stream) => {
-        if (expired) stream.getTracks().forEach((track) => track.stop());
-        return stream;
-      }),
-      new Promise((_, reject) => {
-        timeout = setTimeout(() => {
-          expired = true;
-          reject(new Error('The capture source did not respond.'));
-        }, 8000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-async function captureFrame(stream) {
-  let timeout;
-  const video = document.createElement('video');
-  try {
-    const surface = stream.getVideoTracks()[0]?.getSettings().displaySurface;
-    if (surface && surface !== 'monitor') throw new Error('Choose Entire Screen in the capture picker.');
-    video.muted = true;
-    video.srcObject = stream;
-    await Promise.race([
-      video.play(),
-      new Promise((_, reject) => {
-        timeout = setTimeout(() => reject(new Error('No image arrived from the selected source.')), 5000);
-      }),
-    ]);
-    if (!video.videoWidth || !video.videoHeight || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-      throw new Error('No image arrived from the selected source.');
-    }
-    const frame = document.createElement('canvas');
-    frame.width = video.videoWidth;
-    frame.height = video.videoHeight;
-    frame.getContext('2d').drawImage(video, 0, 0);
-    return frame;
-  } finally {
-    clearTimeout(timeout);
-    stream.getTracks().forEach((track) => track.stop());
-    video.srcObject = null;
-  }
-}
-
-async function captureInBrowser() {
-  if (!navigator.mediaDevices?.getDisplayMedia) {
-    notify('Browser capture requires a supported browser and HTTPS. You can also open or paste an image.');
-    return;
-  }
-  setBusy(true);
-  try {
-    const stream = await navigator.mediaDevices.getDisplayMedia({
-      video: { ...captureLimits, displaySurface: 'monitor' },
-      audio: false,
-      selfBrowserSurface: 'exclude',
-    });
-    loadCapture(await captureFrame(stream));
-  } catch (error) {
-    if (!['NotAllowedError', 'AbortError'].includes(error.name)) report(error);
-  } finally {
-    setBusy(false);
-  }
-}
-
-function capture() {
-  if (busy || document.querySelector('dialog[open]') || !canReplace()) return;
-  if (desktop) showSources();
-  else captureInBrowser();
-}
-
 async function exportImage(action) {
   if (!editor.image || exporting) return;
   const image = editor.image;
@@ -496,7 +351,6 @@ async function exportImage(action) {
   }
 }
 
-for (const button of captureButtons) button.addEventListener('click', capture);
 for (const button of toolButtons) button.addEventListener('click', () => editor.select(button.dataset.tool));
 shapeOptions.addEventListener('beforetoggle', (event) => {
   const opening = event.newState === 'open';
@@ -521,7 +375,7 @@ shapeOptions.addEventListener('keydown', (event) => {
 });
 for (const button of shapeButtons) {
   button.addEventListener('click', () => {
-    if (editor.tool === 'spotlight' || editor.selected?.tool === 'spotlight') editor.setSpotlight('shape', button.dataset.shape);
+    if ((editor.selected?.tool || editor.tool) === 'spotlight') editor.setSpotlight('shape', button.dataset.shape);
     else editor.select(button.dataset.shape);
     shapeOptions.hidePopover();
     shapeMenu.focus();
@@ -654,9 +508,6 @@ get('text-form').addEventListener('submit', (event) => {
   textDialog.close();
 });
 textDialog.addEventListener('close', () => { textCallback = undefined; });
-sourceDialog.addEventListener('close', () => {
-  if (!sourceDialog.open) get('source-list').replaceChildren();
-});
 
 document.addEventListener('paste', (event) => {
   if (document.querySelector('dialog[open]')) return;
@@ -673,6 +524,9 @@ document.addEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && key === 'z' && editor.image) {
     event.preventDefault();
     editor.history(event.shiftKey ? 1 : -1);
+  } else if ((event.metaKey || event.ctrlKey) && key === 'a' && editor.image) {
+    event.preventDefault();
+    editor.selectAll();
   } else if (unmodified && editor.image && shortcutTools[key]) {
     editor.select(shortcutTools[key]);
   } else if (key === 'escape') {
@@ -685,10 +539,10 @@ document.addEventListener('keydown', (event) => {
     && (!event.target.closest('button') || event.target.matches('[data-tool="crop"]'))) {
     event.preventDefault();
     if (!event.repeat) editor.setCropCorner();
-  } else if (editor.selected && (key === 'delete' || key === 'backspace')) {
+  } else if (editor.selectedIds.size && (key === 'delete' || key === 'backspace')) {
     event.preventDefault();
     editor.deleteSelected();
-  } else if (editor.selected && arrowKeys[key] && unmodified) {
+  } else if (editor.selectedIds.size && arrowKeys[key] && unmodified) {
     event.preventDefault();
     const [x, y] = arrowKeys[key];
     editor.nudge(x * distance, y * distance);
@@ -718,14 +572,4 @@ stage.addEventListener('drop', (event) => {
 });
 
 for (const item of document.querySelectorAll('.mod-shortcut')) item.textContent = `${modifier} + ${item.dataset.key}`;
-get('mode-help').textContent = desktop
-  ? 'Capture screen takes a picture of a display and opens it in Crop. On macOS, allow screen recording for BYU Workday Capture in System Settings if prompted.'
-  : 'Capture screen opens the browser’s permission picker. Choose Entire Screen, then crop in the editor if needed.';
-if (desktop) {
-  desktop.onCaptureShortcut(capture);
-  desktop.settings().then(({ hotkeyAvailable }) => {
-    get('hotkey-row').hidden = false;
-    get('hotkey-label').textContent = hotkeyAvailable ? `${modifier} + Shift + 8` : 'Shortcut already in use';
-  }).catch(report);
-}
 sync();

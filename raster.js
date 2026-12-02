@@ -35,14 +35,13 @@ function resizeCanvas(canvas, { width, height }) {
   if (canvas.height !== height) canvas.height = height;
 }
 
-function drawImageOperations(image, original, operations, skipped = -1) {
+function drawImageOperations(image, original, operations) {
   // Alternate between two canvases for operations that change the image geometry.
   let frame = document.createElement('canvas');
   let spare = document.createElement('canvas');
   resizeCanvas(frame, original);
   frame.getContext('2d').drawImage(image, 0, 0);
   for (const [index, operation] of operations.entries()) {
-    if (index === skipped) continue;
     // Resample uninterrupted resize runs once, directly from the earlier pixels.
     if (operation.tool === 'resize' && operations[index + 1]?.tool === 'resize') continue;
     if (operation.size) {
@@ -117,12 +116,45 @@ function annotationBounds(context, operation) {
 function hitsAnnotation(context, operation, point, tolerance) {
   const { tool, start, end, points, width } = operation;
   const margin = tolerance + (styledTools.has(tool) ? width / 2 : 0);
+  if (tool === 'arrow' || tool === 'line') {
+    return distanceToSegment(point, start, end) <= margin
+      || (tool === 'arrow' && arrowhead(operation).some((tip) => distanceToSegment(point, tip, end) <= margin));
+  }
   const box = annotationBounds(context, operation);
   if (point.x < box.x - margin || point.y < box.y - margin
     || point.x > box.x + box.width + margin || point.y > box.y + box.height + margin) return false;
-  if (tool === 'line' || tool === 'arrow') return distanceToSegment(point, start, end) <= margin + (tool === 'arrow' ? width : 0);
+  if (shapeTools.has(tool) || tool === 'spotlight') {
+    const path = new Path2D();
+    traceShape(path, operation.shape || tool, box);
+    context.save();
+    context.lineWidth = margin * 2;
+    const hit = context.isPointInPath(path, point.x, point.y) || context.isPointInStroke(path, point.x, point.y);
+    context.restore();
+    return hit;
+  }
   if (points) return points.some((next, i) => i > 0 && distanceToSegment(point, points[i - 1], next) <= margin);
   return true;
+}
+
+function annotationInkBounds(context, operation) {
+  const { tool, start, end, width, glyphScale = 1 } = operation;
+  let box = annotationBounds(context, operation);
+  let padding = 0;
+  if (tool === 'arrow') {
+    const points = [start, end, ...arrowhead(operation)];
+    const left = Math.min(...points.map(({ x }) => x));
+    const top = Math.min(...points.map(({ y }) => y));
+    box = { x: left, y: top, width: Math.max(...points.map(({ x }) => x)) - left, height: Math.max(...points.map(({ y }) => y)) - top };
+  }
+  if (tool === 'text') {
+    const textStyle = annotationTextStyle(operation);
+    padding = (textStyle.outlineWidth / 2 + (textStyle.italic ? textStyle.size / 5 : 0)) * glyphScale;
+  } else if (tool === 'step') {
+    padding = glyphScale;
+  } else if (tool === 'arrow' || tool === 'line' || tool === 'pen' || (shapeTools.has(tool) && !operation.filled)) {
+    padding = width / 2;
+  }
+  return { x: box.x - padding, y: box.y - padding, width: box.width + padding * 2, height: box.height + padding * 2 };
 }
 
 function distanceToSegment(point, start, end) {
@@ -131,6 +163,15 @@ function distanceToSegment(point, start, end) {
   const lengthSquared = dx * dx + dy * dy;
   const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared)) : 0;
   return Math.hypot(point.x - start.x - t * dx, point.y - start.y - t * dy);
+}
+
+function arrowhead({ start, end, width }) {
+  const angle = Math.atan2(end.y - start.y, end.x - start.x);
+  const size = Math.min(Math.hypot(end.x - start.x, end.y - start.y) * 0.65, Math.max(13, 3.2 * width));
+  return [angle - Math.PI / 6, angle + Math.PI / 6].map((direction) => ({
+    x: end.x - size * Math.cos(direction),
+    y: end.y - size * Math.sin(direction),
+  }));
 }
 
 function drawAnnotation(context, operation) {
@@ -163,11 +204,10 @@ function drawAnnotation(context, operation) {
     context.moveTo(start.x, start.y);
     for (const point of points || [end]) context.lineTo(point.x, point.y);
     if (tool === 'arrow') {
-      const angle = Math.atan2(end.y - start.y, end.x - start.x);
-      const size = Math.min(Math.hypot(end.x - start.x, end.y - start.y) * 0.65, Math.max(13, 3.2 * width));
-      context.moveTo(end.x - size * Math.cos(angle - Math.PI / 6), end.y - size * Math.sin(angle - Math.PI / 6));
+      const [left, right] = arrowhead(operation);
+      context.moveTo(left.x, left.y);
       context.lineTo(end.x, end.y);
-      context.lineTo(end.x - size * Math.cos(angle + Math.PI / 6), end.y - size * Math.sin(angle + Math.PI / 6));
+      context.lineTo(right.x, right.y);
     }
     context.stroke();
   } else if (tool === 'step') {
@@ -197,11 +237,6 @@ function drawAnnotation(context, operation) {
     traceShape(context, tool, box);
     if (operation.filled) context.fill();
     else context.stroke();
-  } else if (tool === 'redact') {
-    const x = Math.floor(box.x);
-    const y = Math.floor(box.y);
-    context.fillStyle = '#141414';
-    context.fillRect(x, y, Math.ceil(box.x + box.width) - x, Math.ceil(box.y + box.height) - y);
   } else {
     if (tool === 'highlight') context.globalAlpha = 0.42;
     context.fillRect(box.x, box.y, box.width, box.height);
