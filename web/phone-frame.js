@@ -1,6 +1,7 @@
 'use strict';
 
-const defaultPhoneHeight = 480;
+const defaultPhoneHeight = 600;
+const fittedPhoneHeight = 480;
 const phoneHeightLimits = { min: 160, max: 4096 };
 const phoneFrameImage = document.getElementById('phone-frame-art');
 
@@ -11,12 +12,6 @@ const phoneArtwork = {
   screen: { x: 42, y: 34, width: 1268, height: 2722, radius: 200 },
 };
 const phoneScreenRatio = phoneArtwork.screen.width / phoneArtwork.screen.height;
-
-function phoneHeightForScreenshot(image) {
-  const visibleHeight = phoneFrameLayout(image, defaultPhoneHeight).visible.height;
-  const fullHeight = Math.ceil(visibleHeight * phoneArtwork.height / phoneArtwork.screen.height);
-  return Math.min(phoneHeightLimits.max, Math.max(phoneHeightLimits.min, fullHeight));
-}
 
 function phoneFrameLayout(image, height) {
   const unit = height / phoneArtwork.height;
