@@ -118,6 +118,7 @@ class CaptureEditor {
   }
   get contentSize() { return this.operations.findLast((operation) => operation.size)?.size || this.original; }
   get outputLayout() { return imageOutputLayout(this.contentSize, this.border, this.phoneHeight); }
+  get visibleImage() { return this.outputLayout.visible || { x: 0, y: 0, ...this.contentSize }; }
   get bounds() {
     const { width, height } = this.outputLayout;
     return { width, height };
@@ -393,12 +394,13 @@ class CaptureEditor {
   }
 
   insideImage({ x, y }) {
-    const { width, height } = this.contentSize;
-    return x >= 0 && y >= 0 && x <= width && y <= height;
+    const visible = this.visibleImage;
+    return x >= visible.x && y >= visible.y && x <= visible.x + visible.width && y <= visible.y + visible.height;
   }
 
   clamp(point) {
-    return { x: Math.max(0, Math.min(this.contentSize.width, point.x)), y: Math.max(0, Math.min(this.contentSize.height, point.y)) };
+    const { x, y, width, height } = this.visibleImage;
+    return { x: Math.max(x, Math.min(x + width, point.x)), y: Math.max(y, Math.min(y + height, point.y)) };
   }
 
   layers() {
@@ -687,6 +689,7 @@ class CaptureEditor {
     paintOutput(this.canvas, frame, layout, this.border);
     const context = this.canvas.getContext('2d');
     context.save();
+    if (layout.screen) clipPhoneScreen(context, layout, true);
     context.translate(layout.content.x, layout.content.y);
     const { width, height } = this.contentSize;
     context.scale(layout.content.width / width, layout.content.height / height);
@@ -747,11 +750,11 @@ class CaptureEditor {
   visibleAnnotationBounds({ operation, matrix }) {
     const ink = annotationInkBounds(this.canvas.getContext('2d'), operation);
     const corners = boxCorners(ink).map((point) => matrix.transformPoint(point));
-    const { width, height } = this.contentSize;
-    const left = Math.max(0, Math.min(...corners.map(({ x }) => x)));
-    const top = Math.max(0, Math.min(...corners.map(({ y }) => y)));
-    const right = Math.min(width, Math.max(...corners.map(({ x }) => x)));
-    const bottom = Math.min(height, Math.max(...corners.map(({ y }) => y)));
+    const { x, y, width, height } = this.visibleImage;
+    const left = Math.max(x, Math.min(...corners.map((point) => point.x)));
+    const top = Math.max(y, Math.min(...corners.map((point) => point.y)));
+    const right = Math.min(x + width, Math.max(...corners.map((point) => point.x)));
+    const bottom = Math.min(y + height, Math.max(...corners.map((point) => point.y)));
     return right >= left && bottom >= top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
   }
 
@@ -822,10 +825,10 @@ class CaptureEditor {
   }
 
   cropPixel(point = this.cropCursor || this.hover?.point) {
-    const { width, height } = this.contentSize;
+    const { x, y, width, height } = this.visibleImage;
     return {
-      x: Math.max(0, Math.min(width - 1, Math.floor(point?.x ?? width / 2))),
-      y: Math.max(0, Math.min(height - 1, Math.floor(point?.y ?? height / 2))),
+      x: Math.max(Math.floor(x), Math.min(Math.ceil(x + width) - 1, Math.floor(point?.x ?? x + width / 2))),
+      y: Math.max(Math.floor(y), Math.min(Math.ceil(y + height) - 1, Math.floor(point?.y ?? y + height / 2))),
     };
   }
 
@@ -843,11 +846,10 @@ class CaptureEditor {
       const { end, rawEnd } = this.draft;
       const from = this.cropPixel(end);
       const target = this.cropPixel({ x: from.x + dx, y: from.y + dy });
-      const { width, height } = this.contentSize;
-      this.draft.end = {
-        x: dx ? target.x + Math.min(end.x - from.x, 0.999999) : Math.min(end.x, width),
-        y: dy ? target.y + Math.min(end.y - from.y, 0.999999) : Math.min(end.y, height),
-      };
+      this.draft.end = this.clamp({
+        x: dx ? target.x + Math.min(end.x - from.x, 0.999999) : end.x,
+        y: dy ? target.y + Math.min(end.y - from.y, 0.999999) : end.y,
+      });
       this.draft.cropOffset = { x: this.draft.end.x - rawEnd.x, y: this.draft.end.y - rawEnd.y };
       this.cropCursor = target;
       this.queueRender();
