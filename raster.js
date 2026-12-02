@@ -76,13 +76,13 @@ function imageOutputLayout(size, border, phoneHeight) {
   };
 }
 
-function paintOutput(target, frame, layout, border) {
+function paintOutput(target, frame, layout, border, paintPreview) {
   resizeCanvas(target, layout);
   const context = target.getContext('2d');
   context.clearRect(0, 0, target.width, target.height);
   context.save();
   if (layout.screen) {
-    drawPhoneFrame(context, frame, layout);
+    drawPhoneFrame(context, frame, layout, paintPreview);
     context.restore();
     return;
   }
@@ -101,6 +101,7 @@ function paintOutput(target, frame, layout, border) {
   }
   context.drawImage(frame, thickness, thickness);
   context.restore();
+  paintPreview?.(context);
 }
 
 function annotationBounds(context, operation) {
