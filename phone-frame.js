@@ -12,6 +12,12 @@ const phoneArtwork = {
 };
 const phoneScreenRatio = phoneArtwork.screen.width / phoneArtwork.screen.height;
 
+function phoneHeightForScreenshot(image) {
+  const visibleHeight = phoneFrameLayout(image, defaultPhoneHeight).visible.height;
+  const fullHeight = Math.ceil(visibleHeight * phoneArtwork.height / phoneArtwork.screen.height);
+  return Math.min(phoneHeightLimits.max, Math.max(phoneHeightLimits.min, fullHeight));
+}
+
 function phoneFrameLayout(image, height) {
   const unit = height / phoneArtwork.height;
   const width = Math.round(phoneArtwork.width * unit);
@@ -51,6 +57,10 @@ function drawPhoneFrame(context, image, { height, screen, visible, left }, paint
   context.clip();
   context.fillStyle = '#000';
   context.fillRect(screen.x, screen.y, screen.width, screen.height);
+  const { a, d } = context.getTransform();
+  // At native size, keep fine screenshot pixels intact despite fractional frame offsets.
+  context.imageSmoothingEnabled = Math.abs(screen.width * a - visible.width) >= 1
+    || Math.abs(screen.height * d - visible.height) >= 1;
   context.drawImage(image, visible.x, visible.y, visible.width, visible.height, screen.x, screen.y, screen.width, screen.height);
   paintPreview?.(context);
   context.restore();

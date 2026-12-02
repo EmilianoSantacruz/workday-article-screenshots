@@ -76,12 +76,13 @@ function imageOutputLayout(size, border, phoneHeight) {
   };
 }
 
-function paintOutput(target, frame, layout, border, paintPreview) {
-  resizeCanvas(target, layout);
+function paintOutput(target, frame, layout, border, paintPreview, pixels = layout) {
+  resizeCanvas(target, pixels);
   const context = target.getContext('2d');
   context.clearRect(0, 0, target.width, target.height);
   context.save();
   if (layout.screen) {
+    context.scale(pixels.width / layout.width, pixels.height / layout.height);
     drawPhoneFrame(context, frame, layout, paintPreview);
     context.restore();
     return;

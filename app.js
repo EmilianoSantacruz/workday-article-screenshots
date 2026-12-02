@@ -436,6 +436,10 @@ function openPhoneFrame() {
 
 get('phone-frame').addEventListener('click', openPhoneFrame);
 phoneHeight.addEventListener('input', updatePhoneDimensions);
+get('phone-source-height').addEventListener('click', () => {
+  phoneHeight.value = phoneHeightForScreenshot(editor.contentSize);
+  updatePhoneDimensions();
+});
 get('phone-frame-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const screenshot = editor.image;
