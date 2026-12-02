@@ -151,6 +151,7 @@ class CaptureEditor {
     this.filled = false;
     this.lastShape = 'rounded-rectangle';
     this.frameCache = null;
+    this.resizeCache = {};
     this.phonePreviewCache = null;
     this.select(tool);
   }
@@ -697,7 +698,7 @@ class CaptureEditor {
 
   frameFor() {
     if (this.frameCache?.operations !== this.operations) {
-      this.frameCache = { operations: this.operations, frame: drawImageOperations(this.image, this.original, this.operations) };
+      this.frameCache = { operations: this.operations, frame: drawImageOperations(this.image, this.original, this.operations, true, this.resizeCache) };
     }
     return this.frameCache.frame;
   }
@@ -716,7 +717,7 @@ class CaptureEditor {
       if (operation) changes.set(preview.id, { ...operation, ...preview.changes });
     }
     const frame = changes.size
-      ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
+      ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation), false, this.resizeCache)
       : this.frameFor();
     const layout = this.outputLayout;
     let pixels = layout;
