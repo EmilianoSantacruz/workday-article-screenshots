@@ -26,7 +26,7 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 [hidden] { display: none !important }
 i[data-icon] { display: inline-flex; width: 18px; height: 18px; flex: 0 0 auto; align-items: center; justify-content: center }
 i svg { width: 100%; height: 100% }
-.topbar { height: 72px; display: flex; align-items: center; justify-content: space-between; padding: 0 42px; border-bottom: 1px solid #004286; background: var(--navy); color: #fff }
+.topbar { height: 58px; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid #004286; background: var(--navy); color: #fff }
 .brand { display: flex; gap: 12px; align-items: center }
 .brand img { flex: 0 0 auto }
 .brand strong { display: block; font-size: 19px; letter-spacing: -.3px; line-height: 1.15 }
@@ -34,21 +34,9 @@ i svg { width: 100%; height: 100% }
 .topbar .button.help { color: #fff }
 .topbar .button.help:hover { background: #004286 }
 .topbar .help:focus-visible { outline-color: #afd6fe }
-.shell { max-width: 1576px; margin: 0 auto; padding: 39px 42px 36px; display: grid; grid-template-columns: 218px minmax(0,1fr); gap: 32px }
-.sidebar { display: flex; flex-direction: column; align-self: start; padding-top: 6px }
-.side-section h2 { margin: 0 0 13px 9px; font-size: 11px; letter-spacing: 1.15px; text-transform: uppercase; color: #505962; font-weight: 750 }
-.import-option { width: 100%; border: 1px solid transparent; padding: 9px 8px; border-radius: 10px; text-align: left; display: flex; align-items: center; gap: 10px; background: transparent; color: #002e5d; min-height: 56px }
-.import-option:hover { background: var(--surface); border-color: var(--line) }
-.import-option:disabled { opacity: .55 }
-.import-option strong, .import-option small { display: block }
-.import-option strong { font-size: 13px; font-weight: 650 }
-.import-option small { font-size: 11px; color: var(--muted); margin-top: 3px }
-.option-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #315578; background: #e8eff5; flex: 0 0 auto }
-.import-option .chevron { margin-left: auto; width: 13px; height: 13px; color: #536b82 }
-.workspace-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 22px }
-h1 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -1.25px; line-height: 1.12; font-weight: 740 }
-.workspace-heading p { margin: 7px 0 0; font-size: 14px; color: var(--muted) }
-.export-actions, .empty-actions { display: flex; gap: 8px; flex-wrap: wrap }
+.shell { width: 100%; }
+.workspace-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 8px 14px; background: #fff; border-bottom: 1px solid var(--line); }
+.import-actions, .export-actions, .empty-actions { display: flex; gap: 8px; flex-wrap: wrap }
 .button { min-height: 39px; border-radius: 8px; padding: 0 13px; border: 1px solid transparent; display: inline-flex; gap: 7px; align-items: center; justify-content: center; font-size: 12px; font-weight: 650; white-space: nowrap }
 .button i { width: 16px; height: 16px }
 .button.primary { background: var(--royal); color: #fff; border-color: var(--royal); box-shadow: 0 2px 4px #002e5d22 }
@@ -59,8 +47,9 @@ h1 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -1.25px; line
 .button.primary:disabled { color: #416481; background: #dfebf6; border-color: #dfebf6; box-shadow: none }
 .button.secondary:disabled { color: #576d83; background: #fafafa }
 #phone-frame[aria-pressed="true"] { background: #dbeeff; border-color: #5199e1 }
-.editor-panel { border: 1px solid #d8d8d8; border-radius: 8px; overflow: hidden; background: var(--surface); box-shadow: 0 4px 14px #002e5d08 }
-.toolbar { min-height: 58px; display: flex; gap: 10px; align-items: center; padding: 8px 14px; flex-wrap: wrap; border-bottom: 1px solid #e6e6e6 }
+.editor-panel { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto minmax(380px, 1fr) auto; min-height: calc(100dvh - 114px); background: var(--surface) }
+.editor-panel .toolbar, .editor-footer { grid-column: 1 / -1 }
+.toolbar { min-height: 48px; display: flex; gap: 10px; align-items: center; padding: 8px 14px; flex-wrap: wrap; border-bottom: 1px solid #e6e6e6 }
 .tools { display: flex; align-items: center; gap: 3px }
 .tools.divider { border-left: 1px solid var(--line); padding-left: 10px }
 .toolbar button, .icon-button { width: 33px; height: 33px; display: grid; place-items: center; color: #315578; border: 0; border-radius: 6px; background: transparent }
@@ -69,7 +58,7 @@ h1 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -1.25px; line
 .toolbar button:disabled { color: #6a8096 }
 .zoom select { background: transparent; border: 0; color: #002e5d; font-size: 12px; padding: 4px 3px }
 .zoom select:disabled { color: #50667b; opacity: 1 }
-.stage { height: clamp(390px,calc(100dvh - 334px),940px); position: relative; overflow: auto; overscroll-behavior: contain; background-color: #edf1f5; background-image: radial-gradient(#cbd7e3 1px,transparent 1px); background-size: 16px 16px }
+.stage { height: max(380px, calc(100dvh - 206px)); position: relative; overflow: auto; overscroll-behavior: contain; background-color: #edf1f5; background-image: radial-gradient(#cbd7e3 1px,transparent 1px); background-size: 16px 16px }
 .stage.dragging { outline: 2px dashed var(--royal); outline-offset: -6px; background-color: #e2effa }
 .empty { min-height: 100%; padding: 28px 16px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center }
 .empty h2 { font-size: 23px; letter-spacing: -.62px; margin: 0; line-height: 1.18 }
@@ -114,53 +103,44 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
 .toast { position: fixed; max-width: min(530px,calc(100vw - 32px)); right: 16px; bottom: 16px; color: white; background: #002e5d; padding: 11px 14px; border-radius: 8px; font-size: 13px; line-height: 1.45; box-shadow: 0 4px 15px #002e5d36; z-index: 1 }
 .toast:empty { display: none }
 .sr-only { width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; position: absolute; clip-path: inset(50%); white-space: nowrap }
-@media (max-width: 1020px) {
-  .shell { grid-template-columns: 188px minmax(0,1fr); gap: 24px; padding-inline: 25px }
-  .topbar { padding-inline: 25px }
-}
 @media (max-width: 760px) {
-  .shell { display: flex; flex-direction: column; padding: 19px 14px 24px; gap: 17px }
-  .topbar { padding-inline: 14px; height: 60px }
-  .sidebar { padding: 0; width: 100% }
-  .side-section h2, .import-option small, .import-option .chevron { display: none }
-  .import { display: grid; grid-template-columns: repeat(2,1fr); gap: 6px }
-  .import-option { flex-direction: column; text-align: center; gap: 5px; min-height: 64px; background: #fff; border-color: var(--line); padding: 6px 2px }
-  .import-option strong { font-size: 10px }
-  .option-icon { width: 27px; height: 27px }
-  .workspace-heading { align-items: start; flex-direction: column; margin-bottom: 12px }
-  .workspace-heading p { font-size: 13px }
+  .topbar { padding-inline: 12px }
+  .workspace-heading { padding-inline: 8px }
   .toolbar { padding-inline: 7px; column-gap: 6px; row-gap: 2px }
   .tools { gap: 0 }
   .tools.divider { padding-left: 6px }
   .toolbar button { width: 30px }
-  .stage { height: 455px }
+  .editor-panel { grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto auto auto }
+  .stage { height: max(345px, calc(100dvh - 240px)) }
+  .editor-panel .properties { width: 100%; max-height: none; padding: 12px; border-left: none; border-top: 1px solid var(--line) }
 }
 @media (max-width: 440px) { #tool-hint { display: none } }
 
-.toolbar .labeled-tool {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  width: auto;
-  padding: 0 7px;
-  font-size: 12px;
-  font-weight: 650;
-}
+.toolbar .labeled-tool { display: inline-flex; align-items: center; gap: 5px; width: auto; padding: 0 7px; font-size: 12px; font-weight: 650 }
 .image-tools .labeled-tool i { width: 16px; height: 16px }
 .properties {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 14px;
-  min-height: 43px;
-  padding: 5px 14px;
-  border-bottom: 1px solid var(--line);
-  background: #fafafa;
-  font-size: 12px;
-  color: var(--muted);
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  width: clamp(198px, 21vw, 258px);
+  max-height: max(380px, calc(100dvh - 206px));
+  padding: 16px;
+  overflow: auto;
+  border-left: 1px solid var(--line);
+  background: #f8fafc;
+  font-size: 13px;
+  color: var(--navy);
 }
-.property-title { color: var(--navy); font-weight: 650 }
-.property, .check-label { display: inline-flex; align-items: center; gap: 6px }
+.properties h2 { font-size: 15px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid #d9e4ed }
+.property-title { font-weight: 650 }
+.property, .check-label { display: inline-flex; align-items: center; gap: 8px }
+.properties .property:not(.check-label) { display: flex; justify-content: space-between }
+.text-properties, .region-controls, .spotlight-controls { display: grid; gap: 11px }
+.effect-control { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px }
+.effect-control input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--royal) }
+.effect-control output { font-variant-numeric: tabular-nums }
+.properties input[type="number"] { width: 62px; border: 1px solid #bdcedd; color: var(--navy); border-radius: 4px; padding: 3px }
 .property input[type="color"], .form-fields input[type="color"] {
   width: 29px;
   height: 25px;
@@ -178,7 +158,7 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
   background: #fff;
 }
 .check-label input { margin: 0; accent-color: var(--royal) }
-.selection-actions { display: flex; flex-wrap: wrap; gap: 1px; margin-left: auto }
+.selection-actions { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 9px; border-top: 1px solid #d9e4ed }
 .selection-actions .button { min-height: 27px; padding: 0 7px }
 .selection-actions .button i { width: 14px; height: 14px }
 .form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px }
@@ -195,7 +175,6 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
 .ratio-label { margin-top: 12px }
 dialog .form-error { margin-bottom: 0; color: #a12626 }
 .dialog-actions { gap: 8px }
-.editor-panel:has(.properties:not([hidden])) .stage { height: clamp(355px,calc(100dvh - 377px),940px) }
 #canvas[data-tool="select"] { cursor: default }
 #canvas[data-object-hover] { cursor: move }
 .canvas-surface { position: relative; touch-action: none }
@@ -216,11 +195,6 @@ dialog .form-error { margin-bottom: 0; color: #a12626 }
   box-shadow: 0 1px 3px #002e5d46;
   pointer-events: auto;
   touch-action: none;
-}
-@media (max-width: 760px) {
-  .editor-panel:has(.properties:not([hidden])) .stage { height: 420px }
-  .properties { padding-inline: 8px }
-  .selection-actions { margin-left: 0 }
 }
 
 .export-format { display: inline-flex; align-items: center }
@@ -298,9 +272,6 @@ dialog .form-error { margin-bottom: 0; color: #a12626 }
 .loupe-sample { display: flex; align-items: center; gap: 5px }
 #loupe-color { width: 10px; height: 10px; border: 1px solid #cbdff2; border-radius: 2px; display: inline-block }
 #loupe-details { color: #cae6ff }
-.spotlight-controls { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; color: var(--navy) }
-.spotlight-controls input { width: 105px; accent-color: var(--royal) }
-.spotlight-controls output { min-width: 70px; font-variant-numeric: tabular-nums }
 #annotation-text {
   min-height: 68px;
   resize: vertical;

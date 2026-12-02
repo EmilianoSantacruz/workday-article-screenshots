@@ -70,6 +70,7 @@ const formatNames = { png: 'PNG', jpg: 'JPEG', webp: 'WebP', svg: 'SVG', pdf: 'P
 let toastTimer;
 let textCallback;
 const textButtons = [...textDialog.querySelectorAll('[data-text-style]')];
+const propertyTextButtons = [...document.querySelectorAll('[data-property-style]')];
 let previewFrame = 0;
 let busy = false;
 let exporting = false;
@@ -86,7 +87,13 @@ function report(error) {
   notify(message || 'Could not complete this action.');
 }
 
-for (const [value, [label]] of annotationFonts) get('text-font').add(new Option(label, value));
+for (const [value, [label]] of annotationFonts) {
+  get('text-font').add(new Option(label, value));
+  get('property-font').add(new Option(label, value));
+}
+for (const shape of ['rectangle', 'rounded-rectangle', 'oval', 'ellipse', 'triangle', 'diamond']) {
+  get('region-shape').add(new Option(toolNames.get(shape), shape));
+}
 
 function requestText(callback, initial = {}) {
   textCallback = callback;
@@ -145,8 +152,46 @@ function queueTextPreview() {
   });
 }
 
-function spotlightValue(tone) {
+function spotlightValue(tone, customColor) {
+  if (customColor) return `${Math.abs(tone)}% opacity`;
   return tone ? `${Math.abs(tone)}% ${tone < 0 ? 'darker' : 'lighter'}` : 'Unchanged';
+}
+
+function syncToolProperties(tool, selection) {
+  const spotlight = tool === 'spotlight';
+  const adjustable = adjustableEffects.has(tool);
+  get('region-controls').hidden = !spotlight && !adjustable;
+  get('effect-strength-control').hidden = !adjustable;
+  if (spotlight) get('region-shape').value = selection?.shape ?? editor.spotlightShape;
+  if (adjustable) {
+    const options = editor.effectSettings[tool];
+    const strength = selection?.strength ?? (selection ? effectDefaults[tool] : options.strength);
+    get('region-shape').value = selection?.shape ?? (selection ? 'rectangle' : options.shape);
+    get('effect-strength-label').textContent = tool === 'blur' ? 'Blur radius' : 'Pixel size';
+    get('effect-strength').value = strength;
+    get('effect-strength-value').textContent = `${strength} px`;
+  }
+  get('spotlight-controls').hidden = !spotlight;
+  if (spotlight) {
+    const tone = selection?.tone ?? editor.spotlightTone;
+    const color = selection ? selection.overlayColor : editor.spotlightColor;
+    get('spotlight-tone').min = color ? 0 : -100;
+    get('spotlight-tone').value = color ? Math.abs(tone) : tone;
+    get('spotlight-value').textContent = spotlightValue(tone, color);
+    get('spotlight-color').value = color || (tone < 0 ? '#000000' : '#ffffff');
+    get('spotlight-reset-color').hidden = !color;
+  }
+  get('text-properties').hidden = selection?.tool !== 'text';
+  if (selection?.tool === 'text') {
+    const style = annotationTextStyle(selection);
+    get('property-font').value = style.family;
+    get('property-font-size').value = style.size;
+    get('property-outline-color').value = style.outlineColor;
+    get('property-outline-width').value = style.outlineWidth;
+    get('property-background-row').hidden = !selection.callout;
+    get('property-background').value = selection.background || '#002e5d';
+    for (const button of propertyTextButtons) button.setAttribute('aria-pressed', String(style[button.dataset.propertyStyle]));
+  }
 }
 
 function updateShapeMenu(tool, selection) {
@@ -226,10 +271,7 @@ function sync() {
   get('stroke').value = selection?.width || editor.width;
   get('fill-property').hidden = !fillable;
   get('fill').checked = selection ? Boolean(selection.filled) : Boolean(editor.filled);
-  get('spotlight-controls').hidden = tool !== 'spotlight';
-  const tone = selection?.tone ?? editor.spotlightTone;
-  get('spotlight-tone').value = tone;
-  get('spotlight-value').textContent = spotlightValue(tone);
+  syncToolProperties(tool, selection);
   get('selection-actions').hidden = selectedCount === 0;
   get('edit-text').hidden = selection?.tool !== 'text';
   get('edit-text').textContent = selection?.callout ? 'Edit callout' : 'Edit text';
@@ -246,6 +288,9 @@ function sync() {
   get('export-format').disabled = !loaded || exporting;
   get('save-label').textContent = `Save ${formatNames[get('export-format').value]}`;
   get('zoom').disabled = !loaded;
+  const sourceZoom = get('zoom').querySelector('[value="source"]');
+  sourceZoom.hidden = sourceZoom.disabled = !editor.phoneHeight;
+  if (!editor.phoneHeight && editor.zoom === 'source') editor.zoom = 'fit';
   get('zoom').value = editor.zoom;
   get('tool-hint').textContent = loaded ? editor.hint : '';
   const meta = get('file-meta');
@@ -390,10 +435,39 @@ for (const button of shapeButtons) {
   });
 }
 get('spotlight-tone').addEventListener('input', (event) => {
-  get('spotlight-value').textContent = spotlightValue(event.target.valueAsNumber);
+  get('spotlight-value').textContent = spotlightValue(event.target.valueAsNumber, event.target.min === '0');
   editor.previewSpotlightTone(event.target.valueAsNumber);
 });
 get('spotlight-tone').addEventListener('change', (event) => editor.setSpotlight('tone', event.target.valueAsNumber));
+get('spotlight-color').addEventListener('change', (event) => editor.setSpotlight('overlayColor', event.target.value));
+get('spotlight-reset-color').addEventListener('click', () => editor.setSpotlight('overlayColor', null));
+get('region-shape').addEventListener('change', (event) => {
+  if ((editor.selected?.tool || editor.tool) === 'spotlight') editor.setSpotlight('shape', event.target.value);
+  else editor.setRegionEffect('shape', event.target.value);
+});
+get('effect-strength').addEventListener('input', (event) => {
+  get('effect-strength-value').textContent = `${event.target.value} px`;
+  editor.previewEffectStrength(event.target.valueAsNumber);
+});
+get('effect-strength').addEventListener('change', (event) => editor.setRegionEffect('strength', event.target.valueAsNumber));
+function setTextProperty(key, value) {
+  const selected = editor.selected;
+  if (selected?.tool === 'text') editor.editAnnotation(selected.id, { textStyle: { ...annotationTextStyle(selected), [key]: value } });
+}
+get('property-font').addEventListener('change', (event) => setTextProperty('family', event.target.value));
+get('property-outline-color').addEventListener('change', (event) => setTextProperty('outlineColor', event.target.value));
+for (const [id, key] of [['property-font-size', 'size'], ['property-outline-width', 'outlineWidth']]) {
+  get(id).addEventListener('change', (event) => {
+    if (event.target.value && event.target.validity.valid) setTextProperty(key, event.target.valueAsNumber);
+    else sync();
+  });
+}
+get('property-background').addEventListener('change', (event) => {
+  if (editor.selected?.callout) editor.editAnnotation(editor.selected.id, { background: event.target.value });
+});
+for (const button of propertyTextButtons) {
+  button.addEventListener('click', () => setTextProperty(button.dataset.propertyStyle, button.getAttribute('aria-pressed') !== 'true'));
+}
 for (const button of document.querySelectorAll('[data-action="open"]')) button.addEventListener('click', () => get('image-input').click());
 for (const button of document.querySelectorAll('[data-action="paste"]')) button.addEventListener('click', pasteScreenshot);
 for (const button of document.querySelectorAll('[data-close]')) button.addEventListener('click', () => get(button.dataset.close).close());
@@ -470,7 +544,10 @@ get('color').addEventListener('change', (event) => {
   editor.setStyle('color', event.target.value);
   sync();
 });
-get('stroke').addEventListener('change', (event) => editor.setStyle('width', Number(event.target.value)));
+get('stroke').addEventListener('change', (event) => {
+  if (event.target.value && event.target.validity.valid) editor.setStyle('width', event.target.valueAsNumber);
+  else sync();
+});
 get('fill').addEventListener('change', (event) => editor.setStyle('filled', event.target.checked));
 get('deselect').addEventListener('click', () => editor.deselect());
 get('enlarge-clone').addEventListener('click', () => editor.enlargeClone());
