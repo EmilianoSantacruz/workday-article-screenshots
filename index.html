@@ -8,13 +8,14 @@
   <meta name="theme-color" content="#f4f4f4">
   <title>BYU Workday Capture</title>
   <link rel="icon" href="mark.png">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
   <script src="annotation-text.js?v=2" defer></script>
   <script src="magnifier.js" defer></script>
-  <script src="raster.js?v=2" defer></script>
+  <script src="phone-frame.js" defer></script>
+  <script src="raster.js?v=3" defer></script>
   <script src="export.js" defer></script>
-  <script src="editor.js?v=2" defer></script>
-  <script src="app.js?v=2" defer></script>
+  <script src="editor.js?v=3" defer></script>
+  <script src="app.js?v=3" defer></script>
 </head>
 <body>
   <header class="topbar">
@@ -47,6 +48,7 @@
         <div><h1 id="workspace-title">Screenshot Editor</h1><p>Prepare screenshots for BYU Workday articles.</p></div>
         <div class="export-actions">
           <button class="button secondary" id="workday-preset" title="1,000 px wide, 4 px silver border" disabled>Workday preset</button>
+          <button class="button secondary" id="phone-frame" type="button" aria-haspopup="dialog" aria-pressed="false" disabled><i data-icon="phone"></i>Phone frame</button>
           <button class="button secondary" id="copy" disabled><i data-icon="copy"></i>Copy</button>
           <label class="export-format"><span class="sr-only">Export format</span>
             <select id="export-format" disabled><option value="png">PNG</option><option value="jpg">JPEG</option><option value="webp">WebP</option><option value="pdf">PDF</option><option value="svg">SVG</option></select>
@@ -187,6 +189,18 @@
       <label class="check-label ratio-label"><input id="resize-lock" type="checkbox" checked> Lock aspect ratio</label>
       <p class="form-error" id="resize-error" role="alert" hidden></p>
       <div class="dialog-actions"><button type="submit" class="button primary">Apply resize</button></div>
+    </form>
+  </dialog>
+  <dialog id="phone-frame-dialog" aria-labelledby="phone-frame-title">
+    <form id="phone-frame-form">
+      <div class="dialog-heading"><h2 id="phone-frame-title">Phone frame</h2><button type="button" class="icon-button" data-close="phone-frame-dialog" aria-label="Close"><i data-icon="close"></i></button></div>
+      <p>iPhone 18 Pro–style frame. The screenshot and frame scale together.</p>
+      <div class="form-fields">
+        <label>Phone height (px)<input id="phone-height" type="number" step="1" required></label>
+        <output id="phone-dimensions" class="phone-dimensions" for="phone-height" aria-live="polite"></output>
+      </div>
+      <p class="form-error" id="phone-frame-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" id="remove-phone-frame" hidden>Remove frame</button><button type="submit" class="button primary">Apply frame</button></div>
     </form>
   </dialog>
   <dialog id="text-dialog" aria-labelledby="text-title">

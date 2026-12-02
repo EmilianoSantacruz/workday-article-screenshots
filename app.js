@@ -3,6 +3,7 @@
 const icons = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a2.9 2.9 0 1 1 4.9 2.1c-1.5 1.1-2 1.4-2 2.6m0 2.8v.1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 5h2m-3 14h4"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -51,6 +52,10 @@ const canvas = get('canvas');
 const textDialog = get('text-dialog');
 const borderDialog = get('border-dialog');
 const resizeDialog = get('resize-dialog');
+const phoneDialog = get('phone-frame-dialog');
+const phoneHeight = get('phone-height');
+phoneHeight.min = phoneHeightLimits.min;
+phoneHeight.max = phoneHeightLimits.max;
 const toolButtons = document.querySelectorAll('[data-tool]');
 const toolNames = new Map([...toolButtons].map((button) => [button.dataset.tool, button.getAttribute('aria-label')]));
 const shapeMenu = get('shapes');
@@ -230,7 +235,10 @@ function sync() {
   get('edit-text').textContent = selection?.callout ? 'Edit callout' : 'Edit text';
   get('enlarge-clone').hidden = !selection?.clone;
   canvas.dataset.tool = editor.tool;
-  for (const action of ['border', 'resize', 'rotate', 'flip', 'insert-image', 'workday-preset']) get(action).disabled = !loaded;
+  for (const action of ['resize', 'rotate', 'flip', 'insert-image', 'workday-preset', 'phone-frame']) get(action).disabled = !loaded;
+  get('border').disabled = !loaded || Boolean(editor.phoneHeight);
+  get('border').title = editor.phoneHeight ? 'Remove the phone frame to edit the border.' : '';
+  get('phone-frame').setAttribute('aria-pressed', String(Boolean(editor.phoneHeight)));
   get('undo').disabled = editor.position === 0;
   get('redo').disabled = editor.position >= editor.revisions.length - 1;
   get('copy').disabled = !loaded || exporting || (!desktop && !navigator.clipboard?.write);
@@ -408,6 +416,35 @@ get('workday-preset').addEventListener('click', () => {
     report(error);
   }
 });
+function updatePhoneDimensions() {
+  const height = phoneHeight.valueAsNumber;
+  if (!phoneHeight.validity.valid) {
+    get('phone-dimensions').value = '';
+    return;
+  }
+  const { width } = phoneFrameLayout(editor.contentSize, height);
+  get('phone-dimensions').value = `${width} × ${height} px`;
+}
+
+function openPhoneFrame() {
+  phoneHeight.value = editor.phoneHeight ?? defaultPhoneHeight;
+  get('phone-frame-error').hidden = true;
+  get('remove-phone-frame').hidden = !editor.phoneHeight;
+  updatePhoneDimensions();
+  phoneDialog.showModal();
+}
+
+get('phone-frame').addEventListener('click', openPhoneFrame);
+phoneHeight.addEventListener('input', updatePhoneDimensions);
+get('phone-frame-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  applyImageSettings(phoneDialog, 'phone-frame-error', () => editor.setPhoneHeight(phoneHeight.valueAsNumber));
+});
+get('remove-phone-frame').addEventListener('click', () => {
+  editor.setPhoneHeight(null);
+  phoneDialog.close();
+});
+
 get('copy').addEventListener('click', () => exportImage('copy'));
 get('save').addEventListener('click', () => exportImage('save'));
 get('export-format').addEventListener('change', sync);
@@ -451,6 +488,10 @@ get('remove-border').addEventListener('click', () => {
   borderDialog.close();
 });
 get('resize').addEventListener('click', () => {
+  if (editor.phoneHeight) {
+    openPhoneFrame();
+    return;
+  }
   for (const axis of ['width', 'height']) {
     const input = get(`resize-${axis}`);
     input.min = editor.inset * 2 + 1;
