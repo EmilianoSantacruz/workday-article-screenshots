@@ -43,6 +43,8 @@ class CaptureEditor {
     this.filled = false;
     this.spotlightShape = 'rectangle';
     this.spotlightTone = -60;
+    this.spotlightColor = null;
+    this.effectSettings = Object.fromEntries([...adjustableEffects].map((tool) => [tool, { shape: 'rectangle', strength: effectDefaults[tool] }]));
     this.zoom = 'fit';
     this.position = 0;
     this.frame = 0;
@@ -149,6 +151,7 @@ class CaptureEditor {
     this.filled = false;
     this.lastShape = 'rounded-rectangle';
     this.frameCache = null;
+    this.phonePreviewCache = null;
     this.select(tool);
   }
 
@@ -161,7 +164,7 @@ class CaptureEditor {
     this.cropAnchor = null;
     this.loupeScroll = 0;
     this.loupeGesture = null;
-    this.spotlightPreview = null;
+    this.effectPreview = null;
     this.canvas.removeAttribute('data-object-hover');
     if (shapeTools.has(tool)) this.lastShape = tool;
     this.tool = tool;
@@ -171,7 +174,7 @@ class CaptureEditor {
   deselect() {
     this.draft = null;
     this.selectedIds.clear();
-    this.spotlightPreview = null;
+    this.effectPreview = null;
     this.canvas.removeAttribute('data-object-hover');
     this.update();
   }
@@ -180,7 +183,7 @@ class CaptureEditor {
     this.draft = null;
     this.cropAnchor = null;
     this.cropCursor = null;
-    this.spotlightPreview = null;
+    this.effectPreview = null;
     this.revisions.splice(this.position + 1, this.revisions.length, revision);
     this.position++;
     this.update();
@@ -266,14 +269,17 @@ class CaptureEditor {
   }
 
   setSpotlight(key, value) {
-    if (this.spotlightPreview) {
-      this.spotlightPreview = null;
+    if (this.effectPreview) {
+      this.effectPreview = null;
       this.queueRender();
     }
     if (this.selected?.tool === 'spotlight') {
       this.editAnnotation(this.selected.id, { [key]: value });
     } else if (key === 'shape') {
       this.spotlightShape = value;
+      this.update();
+    } else if (key === 'overlayColor') {
+      this.spotlightColor = value;
       this.update();
     } else {
       this.spotlightTone = value;
@@ -283,7 +289,27 @@ class CaptureEditor {
 
   previewSpotlightTone(tone) {
     if (this.selected?.tool !== 'spotlight') return;
-    this.spotlightPreview = { id: this.selected.id, tone };
+    this.effectPreview = { id: this.selected.id, changes: { tone } };
+    this.queueRender();
+  }
+
+  setRegionEffect(key, value) {
+    const tool = this.selected?.tool || this.tool;
+    if (!adjustableEffects.has(tool)) return;
+    if (this.effectPreview) {
+      this.effectPreview = null;
+      this.queueRender();
+    }
+    if (this.selected) this.editAnnotation(this.selected.id, { [key]: value });
+    else {
+      this.effectSettings[tool][key] = value;
+      this.update();
+    }
+  }
+
+  previewEffectStrength(strength) {
+    if (!adjustableEffects.has(this.selected?.tool)) return;
+    this.effectPreview = { id: this.selected.id, changes: { strength } };
     this.queueRender();
   }
 
@@ -349,7 +375,7 @@ class CaptureEditor {
     this.draft = null;
     this.cropCursor = null;
     this.cropAnchor = null;
-    this.spotlightPreview = null;
+    this.effectPreview = null;
     this.cloneSource = null;
     this.position = next;
     const ids = new Set(this.operations.map(({ id }) => id));
@@ -365,11 +391,15 @@ class CaptureEditor {
 
   fit() {
     if (!this.image) return;
-    const { width, height, content, screen } = this.outputLayout;
-    const fitHeight = Math.min(this.stage.clientHeight - 40, screen ? fittedPhoneHeight : height);
-    const zoom = this.zoom === 'fit'
-      ? Math.max(0.01, Math.min(1, (this.stage.clientWidth - 40) / width, fitHeight / height))
-      : Number(this.zoom);
+    const layout = this.outputLayout;
+    const { width, height, content } = layout;
+    const deviceScale = window.devicePixelRatio || 1;
+    const sourceZoom = layout.screen ? phoneDetailPixels(layout).height / (height * deviceScale) : 1;
+    let zoom = Number(this.zoom);
+    if (this.zoom === 'source') zoom = sourceZoom;
+    if (this.zoom === 'fit') {
+      zoom = Math.max(0.01, Math.min(Math.max(1, sourceZoom), (this.stage.clientWidth - 40) / width, (this.stage.clientHeight - 40) / height));
+    }
     this.scale = zoom * content.width / this.contentSize.width;
     this.canvas.style.width = `${Math.max(1, Math.round(width * zoom))}px`;
     this.canvas.style.height = `${Math.max(1, Math.round(height * zoom))}px`;
@@ -502,8 +532,10 @@ class CaptureEditor {
     if (this.tool === 'spotlight') {
       this.draft.shape = this.spotlightShape;
       this.draft.tone = this.spotlightTone;
+      this.draft.overlayColor = this.spotlightColor;
       this.draft.imageSize = this.contentSize;
     }
+    if (adjustableEffects.has(this.tool)) Object.assign(this.draft, this.effectSettings[this.tool]);
     if (this.tool === 'pen') this.draft.points = [point];
   }
 
@@ -678,10 +710,10 @@ class CaptureEditor {
       : this.selectedIds.size ? this.layers().filter(({ operation }) => this.selectedIds.has(operation.id)) : [];
     const changes = new Map();
     if (visibleMove) for (const { operation } of selected) changes.set(operation.id, operation);
-    const preview = this.spotlightPreview;
+    const preview = this.effectPreview;
     if (preview) {
       const operation = this.operations.find(({ id }) => id === preview.id);
-      if (operation) changes.set(preview.id, { ...operation, tone: preview.tone });
+      if (operation) changes.set(preview.id, { ...operation, ...preview.changes });
     }
     const frame = changes.size
       ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
@@ -695,9 +727,29 @@ class CaptureEditor {
         width: Math.max(1, Math.round(displayed.width * density)),
         height: Math.max(1, Math.round(displayed.height * density)),
       };
+      if (!this.draft && !preview && !this.cropAnchor && !this.cropCursor && !this.cloneSource) {
+        this.paintFittedPhone(frame, layout, pixels);
+        this.showSelection(selected);
+        return;
+      }
+      const detail = phoneDetailPixels(layout);
+      if (detail.height > pixels.height) pixels = detail;
     }
     paintOutput(this.canvas, frame, layout, this.border, (context) => this.paintPreview(context, layout, moving), pixels);
     this.showSelection(selected);
+  }
+
+  paintFittedPhone(frame, layout, pixels) {
+    const key = `${layout.height}:${pixels.width}:${pixels.height}`;
+    if (this.phonePreviewCache?.frame !== frame || this.phonePreviewCache.key !== key) {
+      const canvas = document.createElement('canvas');
+      paintPhoneResampled(canvas, frame, layout, pixels);
+      this.phonePreviewCache = { frame, key, canvas };
+    }
+    resizeCanvas(this.canvas, pixels);
+    const context = this.canvas.getContext('2d');
+    context.clearRect(0, 0, pixels.width, pixels.height);
+    context.drawImage(this.phonePreviewCache.canvas, 0, 0);
   }
 
   paintPreview(context, layout, moving) {
@@ -716,7 +768,7 @@ class CaptureEditor {
         context.fillRect(box.x, box.y, box.width, box.height);
         this.drawRegionPreview(context, box, false);
       } else if (draft.tool === 'crop' || draft.tool === 'clone' || regionEffects.has(draft.tool)) {
-        this.drawRegionPreview(context, box, draft.tool === 'crop');
+        this.drawRegionPreview(context, box, draft.tool === 'crop', draft.shape);
       } else {
         drawAnnotation(context, { ...draft, box });
       }
@@ -744,7 +796,8 @@ class CaptureEditor {
     context.restore();
   }
 
-  drawRegionPreview(context, { x, y, width, height }, shaded) {
+  drawRegionPreview(context, box, shaded, shape = 'rectangle') {
+    const { x, y, width, height } = box;
     if (shaded) {
       context.fillStyle = '#002e5d79';
       context.beginPath();
@@ -755,7 +808,11 @@ class CaptureEditor {
     context.strokeStyle = '#0062b8';
     context.lineWidth = 2 / this.scale;
     context.setLineDash([6 / this.scale, 4 / this.scale]);
-    context.strokeRect(x, y, width, height);
+    if (width && height) {
+      context.beginPath();
+      traceShape(context, shape, box);
+      context.stroke();
+    }
   }
 
   visibleAnnotationBounds({ operation, matrix }) {
@@ -937,7 +994,10 @@ class CaptureEditor {
 
   outputCanvas() {
     const output = document.createElement('canvas');
-    paintOutput(output, this.frameFor(), this.outputLayout, this.border);
+    const layout = this.outputLayout;
+    const frame = this.frameFor();
+    if (layout.screen) paintPhoneResampled(output, frame, layout);
+    else paintOutput(output, frame, layout, this.border);
     return output;
   }
 

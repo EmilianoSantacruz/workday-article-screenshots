@@ -4,6 +4,8 @@ const imageLimit = 16384;
 const shapeTools = new Set(['ellipse', 'oval', 'rectangle', 'rounded-rectangle', 'triangle', 'diamond']);
 const styledTools = new Set(['arrow', 'line', 'pen', 'text', 'step', 'highlight', ...shapeTools]);
 const regionEffects = new Set(['erase', 'pixelate', 'blur']);
+const adjustableEffects = new Set(['blur', 'pixelate']);
+const effectDefaults = { blur: 7, pixelate: 12 };
 
 function validImageSize(width, height) {
   return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
@@ -140,9 +142,9 @@ function hitsAnnotation(context, operation, point, tolerance) {
   const box = annotationBounds(context, operation);
   if (point.x < box.x - margin || point.y < box.y - margin
     || point.x > box.x + box.width + margin || point.y > box.y + box.height + margin) return false;
-  if (shapeTools.has(tool) || tool === 'spotlight') {
+  if (shapeTools.has(tool) || tool === 'spotlight' || adjustableEffects.has(tool)) {
     const path = new Path2D();
-    traceShape(path, operation.shape || tool, box);
+    traceShape(path, operation.shape || (shapeTools.has(tool) ? tool : 'rectangle'), box);
     context.save();
     context.lineWidth = margin * 2;
     const hit = context.isPointInPath(path, point.x, point.y) || context.isPointInStroke(path, point.x, point.y);
@@ -244,7 +246,7 @@ function drawAnnotation(context, operation) {
     drawAnnotationText(context, operation);
   } else if (tool === 'spotlight') {
     context.globalAlpha = Math.abs(operation.tone) / 100;
-    context.fillStyle = operation.tone < 0 ? '#000' : '#fff';
+    context.fillStyle = operation.overlayColor || (operation.tone < 0 ? '#000' : '#fff');
     context.beginPath();
     context.rect(0, 0, operation.imageSize.width, operation.imageSize.height);
     traceShape(context, operation.shape, box);
@@ -292,7 +294,7 @@ function traceShape(context, tool, { x, y, width, height }) {
   }
 }
 
-function drawRegionEffect(context, { tool, box }) {
+function drawRegionEffect(context, { tool, box, shape = 'rectangle', strength = effectDefaults[tool] }) {
   const source = context.canvas;
   const left = Math.floor(box.x);
   const top = Math.floor(box.y);
@@ -309,20 +311,44 @@ function drawRegionEffect(context, { tool, box }) {
   }
 
   const patch = document.createElement('canvas');
-  patch.width = tool === 'pixelate' ? Math.ceil(width / 12) : width;
-  patch.height = tool === 'pixelate' ? Math.ceil(height / 12) : height;
+  patch.width = tool === 'pixelate' ? Math.ceil(width / strength) : width;
+  patch.height = tool === 'pixelate' ? Math.ceil(height / strength) : height;
   const patchContext = patch.getContext('2d');
   if (tool === 'blur') {
-    patchContext.filter = 'blur(7px)';
-    patchContext.drawImage(source, -x, -y);
+    drawBlurPatch(patchContext, source, { x, y, width, height }, strength);
   } else {
+    patchContext.imageSmoothingQuality = 'high';
     patchContext.drawImage(source, x, y, width, height, 0, 0, patch.width, patch.height);
   }
   context.save();
+  context.beginPath();
+  traceShape(context, shape, box);
+  context.clip();
   context.imageSmoothingEnabled = false;
-  context.clearRect(x, y, width, height);
+  context.globalCompositeOperation = 'copy';
   context.drawImage(patch, x, y, width, height);
   context.restore();
+}
+
+function drawBlurPatch(context, source, { x, y, width, height }, strength) {
+  if ('filter' in context) {
+    context.filter = `blur(${strength}px)`;
+    context.drawImage(source, -x, -y);
+    return;
+  }
+  // Browsers without Canvas filters can smooth the region via a small intermediate image.
+  const left = Math.max(0, x - 2 * strength);
+  const top = Math.max(0, y - 2 * strength);
+  const sampleWidth = Math.min(source.width, x + width + 2 * strength) - left;
+  const sampleHeight = Math.min(source.height, y + height + 2 * strength) - top;
+  const reduced = document.createElement('canvas');
+  reduced.width = Math.max(1, Math.round(sampleWidth / (strength * 2)));
+  reduced.height = Math.max(1, Math.round(sampleHeight / (strength * 2)));
+  const reducedContext = reduced.getContext('2d');
+  reducedContext.imageSmoothingQuality = 'high';
+  reducedContext.drawImage(source, left, top, sampleWidth, sampleHeight, 0, 0, reduced.width, reduced.height);
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(reduced, left - x, top - y, sampleWidth, sampleHeight);
 }
 
 function eraseRegion(context, { x, y, width, height }) {
