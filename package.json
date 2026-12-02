@@ -7,7 +7,7 @@
   "main": "desktop/main.cjs",
   "scripts": {
     "start": "electron .",
-    "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check web/annotation-text.js && node --check web/magnifier.js && node --check web/raster.js && node --check web/export.js && node --check web/editor.js && node --check web/app.js",
+    "check": "node --check desktop/main.cjs && node --check desktop/preload.cjs && node --check web/annotation-text.js && node --check web/magnifier.js && node --check web/phone-frame.js && node --check web/raster.js && node --check web/export.js && node --check web/editor.js && node --check web/app.js",
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {

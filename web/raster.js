@@ -66,12 +66,27 @@ function drawImageOperations(image, original, operations) {
   return frame;
 }
 
-function paintOutput(target, frame, border) {
+function imageOutputLayout(size, border, phoneHeight) {
+  if (phoneHeight) return phoneFrameLayout(size, phoneHeight);
   const thickness = border?.thickness || 0;
-  resizeCanvas(target, { width: frame.width + thickness * 2, height: frame.height + thickness * 2 });
+  return {
+    width: size.width + thickness * 2,
+    height: size.height + thickness * 2,
+    content: { ...size, x: thickness, y: thickness },
+  };
+}
+
+function paintOutput(target, frame, layout, border) {
+  resizeCanvas(target, layout);
   const context = target.getContext('2d');
   context.clearRect(0, 0, target.width, target.height);
   context.save();
+  if (layout.screen) {
+    drawPhoneFrame(context, frame, layout);
+    context.restore();
+    return;
+  }
+  const thickness = layout.content.x;
   if (border?.radius) {
     context.beginPath();
     context.roundRect(0, 0, target.width, target.height, border.radius);

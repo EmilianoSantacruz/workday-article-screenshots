@@ -58,6 +58,7 @@ h1 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -1.25px; line
 .button.secondary:hover:not(:disabled), .button.quiet:hover { background: #edf4fa }
 .button.primary:disabled { color: #416481; background: #dfebf6; border-color: #dfebf6; box-shadow: none }
 .button.secondary:disabled { color: #576d83; background: #fafafa }
+#phone-frame[aria-pressed="true"] { background: #dbeeff; border-color: #5199e1 }
 .editor-panel { border: 1px solid #d8d8d8; border-radius: 8px; overflow: hidden; background: var(--surface); box-shadow: 0 4px 14px #002e5d08 }
 .toolbar { min-height: 58px; display: flex; gap: 10px; align-items: center; padding: 8px 14px; flex-wrap: wrap; border-bottom: 1px solid #e6e6e6 }
 .tools { display: flex; align-items: center; gap: 3px }
@@ -190,6 +191,7 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
   color: var(--navy);
 }
 .form-fields input[type="color"] { height: 34px; width: 48px }
+.phone-dimensions { align-self: end; padding: 7px 0; font-size: 13px; font-variant-numeric: tabular-nums }
 .ratio-label { margin-top: 12px }
 dialog .form-error { margin-bottom: 0; color: #a12626 }
 .dialog-actions { gap: 8px }

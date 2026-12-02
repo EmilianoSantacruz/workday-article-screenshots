@@ -53,7 +53,7 @@ class CaptureEditor {
     this.handles = [...this.selectionOverlay.querySelectorAll('[data-resize-handle]')];
     this.resizeHandles = [];
     this.magnifier = new CropMagnifier(document.getElementById('crop-loupe'));
-    this.revisions = [{ operations: [], border: null }];
+    this.revisions = [{ operations: [], border: null, phoneHeight: null }];
     this.savedRevision = this.revision;
     this.nextId = 0;
     this.loupeLevel = loupeScales.indexOf(11);
@@ -111,14 +111,16 @@ class CaptureEditor {
   get changed() { return this.revision !== this.savedRevision; }
   get operations() { return this.revision.operations; }
   get border() { return this.revision.border; }
+  get phoneHeight() { return this.revision.phoneHeight; }
   get inset() { return this.border?.thickness || 0; }
   get selected() {
     if (this.selectedIds.size === 1) return this.operations.find((operation) => this.selectedIds.has(operation.id));
   }
   get contentSize() { return this.operations.findLast((operation) => operation.size)?.size || this.original; }
+  get outputLayout() { return imageOutputLayout(this.contentSize, this.border, this.phoneHeight); }
   get bounds() {
-    const { width, height } = this.contentSize;
-    return { width: width + this.inset * 2, height: height + this.inset * 2 };
+    const { width, height } = this.outputLayout;
+    return { width, height };
   }
 
   colorFor(tool) { return this.colors[tool === 'highlight' ? 'highlight' : 'regular']; }
@@ -137,7 +139,7 @@ class CaptureEditor {
     this.image = image;
     this.name = name;
     this.original = { width, height };
-    this.revisions = [{ operations: [], border: null }];
+    this.revisions = [{ operations: [], border: null, phoneHeight: null }];
     this.savedRevision = this.revisions[0];
     this.position = 0;
     this.zoom = 'fit';
@@ -295,6 +297,16 @@ class CaptureEditor {
     this.commit({ ...this.revision, border: thickness ? { thickness, color, radius } : null });
   }
 
+  setPhoneHeight(height) {
+    const { min, max } = phoneHeightLimits;
+    if (height !== null && (!Number.isInteger(height) || height < min || height > max)) {
+      throw new Error(`Choose a phone height from ${min} to ${max} px.`);
+    }
+    if (height === this.phoneHeight) return;
+    this.hover = null;
+    this.commit({ ...this.revision, phoneHeight: height });
+  }
+
   applyWorkdayPreset() {
     const before = this.contentSize;
     const padding = workdayBorder.thickness * 2;
@@ -309,9 +321,10 @@ class CaptureEditor {
       size: { width, height },
     }];
     const { thickness, color, radius } = this.border || {};
-    if (operations === this.operations && thickness === workdayBorder.thickness && color === workdayBorder.color && radius === workdayBorder.radius) return;
+    if (!this.phoneHeight && operations === this.operations && thickness === workdayBorder.thickness
+      && color === workdayBorder.color && radius === workdayBorder.radius) return;
     this.cloneSource = null;
-    this.commit({ operations, border: workdayBorder });
+    this.commit({ operations, border: workdayBorder, phoneHeight: null });
   }
 
   resize(width, height) {
@@ -351,20 +364,37 @@ class CaptureEditor {
 
   fit() {
     if (!this.image) return;
-    const { width, height } = this.bounds;
-    this.scale = this.zoom === 'fit'
+    const { width, height, content } = this.outputLayout;
+    const zoom = this.zoom === 'fit'
       ? Math.max(0.01, Math.min(1, (this.stage.clientWidth - 40) / width, (this.stage.clientHeight - 40) / height))
       : Number(this.zoom);
-    this.canvas.style.width = `${Math.max(1, Math.round(width * this.scale))}px`;
-    this.canvas.style.height = `${Math.max(1, Math.round(height * this.scale))}px`;
+    this.scale = zoom * content.width / this.contentSize.width;
+    this.canvas.style.width = `${Math.max(1, Math.round(width * zoom))}px`;
+    this.canvas.style.height = `${Math.max(1, Math.round(height * zoom))}px`;
+  }
+
+  viewMapping() {
+    const rect = this.canvas.getBoundingClientRect();
+    const { width, height, content } = this.outputLayout;
+    const scaleX = rect.width / width;
+    const scaleY = rect.height / height;
+    return {
+      rect,
+      x: content.x * scaleX,
+      y: content.y * scaleY,
+      sx: content.width / this.contentSize.width * scaleX,
+      sy: content.height / this.contentSize.height * scaleY,
+    };
   }
 
   point(event) {
-    const rect = this.canvas.getBoundingClientRect();
-    return {
-      x: (event.clientX - rect.left) * this.bounds.width / rect.width - this.inset,
-      y: (event.clientY - rect.top) * this.bounds.height / rect.height - this.inset,
-    };
+    const { rect, x, y, sx, sy } = this.viewMapping();
+    return { x: (event.clientX - rect.left - x) / sx, y: (event.clientY - rect.top - y) / sy };
+  }
+
+  insideImage({ x, y }) {
+    const { width, height } = this.contentSize;
+    return x >= 0 && y >= 0 && x <= width && y <= height;
   }
 
   clamp(point) {
@@ -394,10 +424,9 @@ class CaptureEditor {
   start(event) {
     if (!this.image || event.button !== 0 || this.draft) return;
     const point = this.point(event);
-    const { width, height } = this.contentSize;
     const handleElement = event.target.closest('[data-resize-handle]');
     const handle = handleElement && this.resizeHandles[Number(handleElement.dataset.resizeHandle)];
-    if (!handle && (point.x < 0 || point.y < 0 || point.x > width || point.y > height)) {
+    if (!handle && !this.insideImage(point)) {
       this.deselect();
       return;
     }
@@ -414,8 +443,8 @@ class CaptureEditor {
         if (!this.selectedIds.delete(id)) this.selectedIds.add(id);
       } else {
         if (!this.selectedIds.has(id)) this.selectedIds = new Set([id]);
-        const rect = this.canvas.getBoundingClientRect();
-        const scale = { x: this.bounds.width / rect.width, y: this.bounds.height / rect.height };
+        const { sx, sy } = this.viewMapping();
+        const scale = { x: 1 / sx, y: 1 / sy };
         const layers = this.layers().filter(({ operation }) => this.selectedIds.has(operation.id));
         this.surface.setPointerCapture(event.pointerId);
         this.draft = {
@@ -480,14 +509,14 @@ class CaptureEditor {
     if (this.image && (this.tool === 'crop' || this.tool === 'clone')) {
       const hadCursor = Boolean(this.cropCursor);
       if (!cropDrag) this.cropCursor = null;
-      this.hover = { point: this.point(event), x: event.clientX, y: event.clientY };
+      const point = this.point(event);
+      this.hover = cropDrag || this.insideImage(point) ? { point, x: event.clientX, y: event.clientY } : null;
       this.queueRender(this.tool === 'crop' && !cropDrag && !hadCursor && !this.cropAnchor);
     }
     if (this.draft?.pointer !== event.pointerId) {
       const canSelect = this.image && (this.tool === 'select' || !event.altKey);
       const point = canSelect && this.point(event);
-      this.canvas.toggleAttribute('data-object-hover', Boolean(point && point.x >= 0 && point.y >= 0
-        && point.x <= this.contentSize.width && point.y <= this.contentSize.height && this.hit(point)));
+      this.canvas.toggleAttribute('data-object-hover', Boolean(point && this.insideImage(point) && this.hit(point)));
       return;
     }
     if (this.draft.moving) {
@@ -654,11 +683,13 @@ class CaptureEditor {
     const frame = changes.size
       ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
       : this.frameFor();
-    paintOutput(this.canvas, frame, this.border);
+    const layout = this.outputLayout;
+    paintOutput(this.canvas, frame, layout, this.border);
     const context = this.canvas.getContext('2d');
     context.save();
-    context.translate(this.inset, this.inset);
+    context.translate(layout.content.x, layout.content.y);
     const { width, height } = this.contentSize;
+    context.scale(layout.content.width / width, layout.content.height / height);
     context.beginPath();
     context.rect(0, 0, width, height);
     context.clip();
@@ -729,15 +760,13 @@ class CaptureEditor {
     this.selectionOverlay.hidden = !boxes.length;
     this.resizeHandles = [];
     if (!boxes.length) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const sx = rect.width / this.bounds.width;
-    const sy = rect.height / this.bounds.height;
+    const { x, y, sx, sy } = this.viewMapping();
     // A screen-space gap keeps the frame and handles clear of the painted pixels at every zoom.
     const gap = 7;
-    const left = (Math.min(...boxes.map(({ x }) => x)) + this.inset) * sx - gap;
-    const top = (Math.min(...boxes.map(({ y }) => y)) + this.inset) * sy - gap;
-    const right = (Math.max(...boxes.map(({ x, width }) => x + width)) + this.inset) * sx + gap;
-    const bottom = (Math.max(...boxes.map(({ y, height }) => y + height)) + this.inset) * sy + gap;
+    const left = x + Math.min(...boxes.map((box) => box.x)) * sx - gap;
+    const top = y + Math.min(...boxes.map((box) => box.y)) * sy - gap;
+    const right = x + Math.max(...boxes.map((box) => box.x + box.width)) * sx + gap;
+    const bottom = y + Math.max(...boxes.map((box) => box.y + box.height)) * sy + gap;
     this.selectionFrame.style.left = `${left}px`;
     this.selectionFrame.style.top = `${top}px`;
     this.selectionFrame.style.width = `${right - left}px`;
@@ -801,11 +830,11 @@ class CaptureEditor {
   }
 
   cropPixelPosition() {
-    const { x, y } = this.cropPixel();
-    const rect = this.canvas.getBoundingClientRect();
+    const pixel = this.cropPixel();
+    const { rect, x, y, sx, sy } = this.viewMapping();
     return {
-      x: rect.left + (x + this.inset + 0.5) * rect.width / this.bounds.width,
-      y: rect.top + (y + this.inset + 0.5) * rect.height / this.bounds.height,
+      x: rect.left + x + (pixel.x + 0.5) * sx,
+      y: rect.top + y + (pixel.y + 0.5) * sy,
     };
   }
 
@@ -860,8 +889,10 @@ class CaptureEditor {
 
   zoomLoupe(event) {
     if (!this.image || this.tool !== 'crop' || this.loupeGesture || !event.deltaY) return;
+    const point = this.point(event);
+    if (!this.cropCursor && this.draft?.tool !== 'crop' && !this.insideImage(point)) return;
     event.preventDefault();
-    if (!this.cropCursor) this.hover = { point: this.point(event), x: event.clientX, y: event.clientY };
+    if (!this.cropCursor) this.hover = { point, x: event.clientX, y: event.clientY };
     const scroll = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 120 : 1);
     if (Math.sign(this.loupeScroll) !== Math.sign(scroll)) this.loupeScroll = 0;
     this.loupeScroll += scroll;
@@ -893,7 +924,7 @@ class CaptureEditor {
 
   outputCanvas() {
     const output = document.createElement('canvas');
-    paintOutput(output, this.frameFor(), this.border);
+    paintOutput(output, this.frameFor(), this.outputLayout, this.border);
     return output;
   }
 

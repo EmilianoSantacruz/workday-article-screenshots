@@ -11,6 +11,8 @@ A desktop screenshot tool and web editor for BYU Workday articles. Images are pr
 
 New screenshots start with their original pixels and dimensions. Use **Border** to add a border with equal thickness on all four sides, or **Workday preset** to apply the article standard. Pick a quick color, including Workday silver, or use the custom picker. Reopen **Border** to adjust or remove an added border. **Resize** sets the final PNG width and height, including the border. **Lock aspect ratio** keeps the screenshot itself proportional and preserves the border thickness. Turn off the lock to set the two dimensions independently. The toolbar also includes clockwise rotation and horizontal flipping.
 
+For mobile screenshots, open **Phone frame** and choose **Apply frame**. The framed export is 480 px tall by default. Change **Phone height** in **Phone frame** or **Resize** to scale the device and screenshot together. The full screenshot fits inside the display and remains editable. **Remove frame** restores the regular presentation. **Workday preset** switches to the standard silver border.
+
 Click an object to select it from any tool. Drag it to move it, or drag a handle outside its outline to resize it. Hold **Shift** when resizing an image to adjust its width and height independently. With **Select and move**, drag over empty space to select multiple objects. Shift-click to add or remove objects, or press **⌘/Ctrl+A** to select them all. Drag any selected object to move them together. Use the arrow keys to nudge the selection, **Esc** to deselect, or **Delete** to remove it. To draw over an existing object, hold **Alt** (**Option** on Mac) while starting the gesture.
 
 **Text** supports multiple lines, font, size, bold, italic, underline, text color, and a separate outline color and width. Formatting applies to the whole text annotation. Double-click it or choose **Edit text** to reopen its settings.
@@ -58,5 +60,7 @@ Alternatively, set the publishing source to **GitHub Actions** and run **Publish
 ## Design and references
 
 The app uses BYU Navy, BYU Royal, and IBM Plex Sans from the [BYU Web Theme](https://brand.byu.edu/web-theme) and [BYU's theme source](https://github.com/byuweb/byu-theme-components/blob/master/components/shared-styles/vars.sass). The capture mark is specific to this app.
+
+The app draws its own phone illustration using the body and display proportions in Apple's [iPhone 18 Pro specifications](https://www.apple.com/iphone-18-pro/specs/).
 
 [ShareX](https://github.com/ShareX/ShareX) informed the selection modes, annotations, and capture-to-export workflow. Its main app uses Windows-specific APIs. BYU Workday Capture implements a shared editor for still images. Screen recording, scrolling capture, OCR, and automatic uploads are outside the first release.
