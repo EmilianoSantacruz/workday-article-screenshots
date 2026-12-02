@@ -365,9 +365,10 @@ class CaptureEditor {
 
   fit() {
     if (!this.image) return;
-    const { width, height, content } = this.outputLayout;
+    const { width, height, content, screen } = this.outputLayout;
+    const fitHeight = Math.min(this.stage.clientHeight - 40, screen ? fittedPhoneHeight : height);
     const zoom = this.zoom === 'fit'
-      ? Math.max(0.01, Math.min(1, (this.stage.clientWidth - 40) / width, (this.stage.clientHeight - 40) / height))
+      ? Math.max(0.01, Math.min(1, (this.stage.clientWidth - 40) / width, fitHeight / height))
       : Number(this.zoom);
     this.scale = zoom * content.width / this.contentSize.width;
     this.canvas.style.width = `${Math.max(1, Math.round(width * zoom))}px`;
