@@ -26,13 +26,20 @@ function measureAnnotationText(context, operation) {
   const widths = lines.map((line) => context.measureText(line).width);
   context.restore();
   const lineHeight = style.size * 1.3;
-  return { style, font, lines, widths, lineHeight, width: Math.max(...widths, 1), height: lineHeight * lines.length };
+  const padding = operation.callout ? Math.max(5, Math.round(style.size * 0.4)) : 0;
+  return { style, font, lines, widths, lineHeight, padding, width: Math.max(...widths, 1) + padding * 2, height: lineHeight * lines.length + padding * 2 };
 }
 
 function drawAnnotationText(context, operation, layout = measureAnnotationText(context, operation)) {
-  const { style, font, lines, widths, lineHeight } = layout;
+  const { style, font, lines, widths, lineHeight, padding } = layout;
   const { x, y } = operation.start;
   context.save();
+  if (operation.callout) {
+    context.beginPath();
+    context.roundRect(x, y, layout.width, layout.height, Math.min(8, padding));
+    context.fillStyle = operation.background;
+    context.fill();
+  }
   context.font = font;
   context.textAlign = 'left';
   context.textBaseline = 'top';
@@ -41,14 +48,15 @@ function drawAnnotationText(context, operation, layout = measureAnnotationText(c
   context.lineWidth = style.outlineWidth || 1;
   context.lineJoin = 'round';
   lines.forEach((line, index) => {
-    const top = y + index * lineHeight;
-    if (style.outlineWidth) context.strokeText(line, x, top);
-    context.fillText(line, x, top);
+    const left = x + padding;
+    const top = y + padding + index * lineHeight;
+    if (style.outlineWidth) context.strokeText(line, left, top);
+    context.fillText(line, left, top);
     if (style.underline && widths[index]) {
       const thickness = Math.max(1, style.size / 16);
       const underline = top + style.size * 1.1;
-      if (style.outlineWidth) context.strokeRect(x, underline, widths[index], thickness);
-      context.fillRect(x, underline, widths[index], thickness);
+      if (style.outlineWidth) context.strokeRect(left, underline, widths[index], thickness);
+      context.fillRect(left, underline, widths[index], thickness);
     }
   });
   context.restore();

@@ -1,15 +1,10 @@
 const {
-  app, BrowserWindow, ClipboardItem, clipboard, desktopCapturer, dialog, globalShortcut,
-  ipcMain, nativeImage, systemPreferences,
+  app, BrowserWindow, ClipboardItem, clipboard, dialog, ipcMain, nativeImage,
 } = require('electron');
 const { writeFile } = require('node:fs/promises');
 const path = require('node:path');
 
-const hotkey = 'CommandOrControl+Shift+8';
 let window;
-let hotkeyAvailable = false;
-let captureSources = new Map();
-let pendingCapture;
 
 function createWindow() {
   window = new BrowserWindow({
@@ -30,36 +25,9 @@ function createWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
-  const editor = window;
-  const session = editor.webContents.session;
-  const permitted = (contents, permission) => (
-    contents === editor.webContents && permission === 'display-capture' && pendingCapture?.editor === editor
-  );
-  session.setPermissionCheckHandler((contents, permission) => permitted(contents, permission));
-  session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(Boolean(permitted(contents, permission) && details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'video'));
-  });
-  session.setDisplayMediaRequestHandler((request, callback) => {
-    const capture = pendingCapture;
-    if (!capture || capture.editor !== editor || capture.used || !request.userGesture
-      || request.frame !== editor.webContents.mainFrame || !request.videoRequested || request.audioRequested) {
-      callback({});
-      return;
-    }
-    capture.used = true;
-    editor.webContents.setBackgroundThrottling(false);
-    editor.hide();
-    // Wait for the window manager to remove the editor from the captured display.
-    setTimeout(() => {
-      if (request.frame) callback(pendingCapture === capture ? { video: capture.source } : {});
-    }, 250);
-  });
-  editor.webContents.on('render-process-gone', endCapture);
-  window.on('closed', () => {
-    endCapture();
-    captureSources = new Map();
-    window = undefined;
-  });
+  window.webContents.session.setPermissionCheckHandler(() => false);
+  window.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  window.on('closed', () => { window = undefined; });
   window.loadFile(path.join(__dirname, '..', 'web', 'index.html'));
 }
 
@@ -71,48 +39,6 @@ function handle(channel, action) {
     return action(...args);
   });
 }
-
-function checkScreenPermission() {
-  if (process.platform !== 'darwin') return;
-  const status = systemPreferences.getMediaAccessStatus('screen');
-  if (status === 'denied' || status === 'restricted') {
-    throw new Error('On macOS, allow BYU Workday Capture in System Settings → Privacy & Security → Screen Recording, then reopen the app.');
-  }
-}
-
-handle('workday:settings', () => ({ hotkeyAvailable }));
-handle('workday:sources', async () => {
-  checkScreenPermission();
-  const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 320, height: 200 } });
-  if (!window) return [];
-  captureSources = new Map(sources.map((source) => [source.id, source]));
-  return sources.map((source) => ({
-    id: source.id,
-    name: source.name,
-    thumbnail: source.thumbnail.isEmpty() ? null : source.thumbnail.toDataURL(),
-  }));
-});
-
-handle('workday:begin-capture', (id) => {
-  if (pendingCapture) throw new Error('A capture is already in progress.');
-  checkScreenPermission();
-  const source = captureSources.get(id);
-  if (!source) throw new Error('The display is no longer available.');
-  captureSources.clear();
-  pendingCapture = { editor: window, source, timer: setTimeout(endCapture, 15000), used: false };
-});
-
-function endCapture() {
-  if (!pendingCapture) return;
-  const { editor, timer, used } = pendingCapture;
-  pendingCapture = undefined;
-  clearTimeout(timer);
-  if (used && !editor.isDestroyed()) {
-    editor.webContents.setBackgroundThrottling(true);
-    editor.show();
-  }
-}
-handle('workday:end-capture', endCapture);
 
 function readPng(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength > 128 * 1024 * 1024) {
@@ -171,25 +97,12 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (pendingCapture) return;
     if (!window) createWindow();
     window.show();
   });
   app.whenReady().then(() => {
-    hotkeyAvailable = globalShortcut.register(hotkey, () => {
-      if (pendingCapture) return;
-      if (!window) createWindow();
-      window.show();
-      if (window.webContents.isLoadingMainFrame()) {
-        const contents = window.webContents;
-        contents.once('did-finish-load', () => contents.send('workday:hotkey'));
-      } else {
-        window.webContents.send('workday:hotkey');
-      }
-    });
     createWindow();
     app.on('activate', () => { if (!window) createWindow(); });
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }

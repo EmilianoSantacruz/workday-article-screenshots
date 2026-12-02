@@ -35,18 +35,16 @@ i svg { width: 100%; height: 100% }
 .topbar .button.help:hover { background: #004286 }
 .topbar .help:focus-visible { outline-color: #afd6fe }
 .shell { max-width: 1576px; margin: 0 auto; padding: 39px 42px 36px; display: grid; grid-template-columns: 218px minmax(0,1fr); gap: 32px }
-.sidebar { display: flex; flex-direction: column; align-self: start; min-height: 490px; padding-top: 6px }
+.sidebar { display: flex; flex-direction: column; align-self: start; padding-top: 6px }
 .side-section h2 { margin: 0 0 13px 9px; font-size: 11px; letter-spacing: 1.15px; text-transform: uppercase; color: #505962; font-weight: 750 }
-.capture-option { width: 100%; border: 1px solid transparent; padding: 9px 8px; border-radius: 10px; text-align: left; display: flex; align-items: center; gap: 10px; background: transparent; color: #002e5d; min-height: 56px }
-.capture-option:hover { background: var(--surface); border-color: var(--line) }
-.capture-option:disabled { opacity: .55 }
-.capture-option strong, .capture-option small { display: block }
-.capture-option strong { font-size: 13px; font-weight: 650 }
-.capture-option small { font-size: 11px; color: var(--muted); margin-top: 3px }
+.import-option { width: 100%; border: 1px solid transparent; padding: 9px 8px; border-radius: 10px; text-align: left; display: flex; align-items: center; gap: 10px; background: transparent; color: #002e5d; min-height: 56px }
+.import-option:hover { background: var(--surface); border-color: var(--line) }
+.import-option:disabled { opacity: .55 }
+.import-option strong, .import-option small { display: block }
+.import-option strong { font-size: 13px; font-weight: 650 }
+.import-option small { font-size: 11px; color: var(--muted); margin-top: 3px }
 .option-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 9px; color: #315578; background: #e8eff5; flex: 0 0 auto }
-.option-icon.accent { color: var(--royal); background: #afd6fe }
-.capture-option .chevron { margin-left: auto; width: 13px; height: 13px; color: #536b82 }
-.import { border-top: 1px solid var(--line); margin-top: 19px; padding-top: 20px }
+.import-option .chevron { margin-left: auto; width: 13px; height: 13px; color: #536b82 }
 .workspace-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 22px }
 h1 { margin: 0; font-size: clamp(25px, 3vw, 34px); letter-spacing: -1.25px; line-height: 1.12; font-weight: 740 }
 .workspace-heading p { margin: 7px 0 0; font-size: 14px; color: var(--muted) }
@@ -108,11 +106,6 @@ dialog::backdrop { background: #002e5d66 }
 .dialog-heading h2 { font-size: 19px; margin: 0 }
 .dialog-heading button { flex-shrink: 0 }
 dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: #505962 }
-.source-list { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px }
-.source-list p { grid-column: 1 / -1 }
-.source { text-align: left; display: flex; flex-direction: column; gap: 7px; padding: 8px; font-size: 12px; line-height: 1.35; color: #002e5d; border: 1px solid var(--line); border-radius: 8px; background: #f4f4f4; overflow-wrap: anywhere }
-.source:hover { background: #e2effa; border-color: #5199e1 }
-.source img { width: 100%; height: 100px; object-fit: contain; background: #e8eff5; border-radius: 5px }
 #annotation-text { display: block; width: 100%; margin-top: 7px; padding: 8px; border: 1px solid #bdcedd; border-radius: 7px }
 .dialog-actions { display: flex; justify-content: end; margin-top: 14px }
 .shortcuts > div { display: flex; gap: 12px; margin: 5px 0; padding: 5px 0; justify-content: space-between; border-bottom: 1px solid var(--line) }
@@ -127,11 +120,11 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
 @media (max-width: 760px) {
   .shell { display: flex; flex-direction: column; padding: 19px 14px 24px; gap: 17px }
   .topbar { padding-inline: 14px; height: 60px }
-  .sidebar { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; padding: 0; width: 100%; min-height: auto }
-  .side-section h2, .capture-option small, .capture-option .chevron { display: none }
-  .import { display: grid; grid-template-columns: repeat(2,1fr); gap: 4px; border: 0; padding: 0; margin: 0 }
-  .capture-option { flex-direction: column; text-align: center; gap: 5px; min-height: 64px; background: #fff; border-color: var(--line); padding: 6px 2px }
-  .capture-option strong { font-size: 10px }
+  .sidebar { padding: 0; width: 100% }
+  .side-section h2, .import-option small, .import-option .chevron { display: none }
+  .import { display: grid; grid-template-columns: repeat(2,1fr); gap: 6px }
+  .import-option { flex-direction: column; text-align: center; gap: 5px; min-height: 64px; background: #fff; border-color: var(--line); padding: 6px 2px }
+  .import-option strong { font-size: 10px }
   .option-icon { width: 27px; height: 27px }
   .workspace-heading { align-items: start; flex-direction: column; margin-bottom: 12px }
   .workspace-heading p { font-size: 13px }
@@ -201,8 +194,27 @@ dialog p, dialog label, .shortcuts { font-size: 13px; line-height: 1.45; color: 
 dialog .form-error { margin-bottom: 0; color: #a12626 }
 .dialog-actions { gap: 8px }
 .editor-panel:has(.properties:not([hidden])) .stage { height: clamp(355px,calc(100dvh - 377px),940px) }
-canvas[data-selection="true"] { cursor: move }
-canvas[data-selection="false"][data-tool="select"] { cursor: default }
+#canvas[data-tool="select"] { cursor: default }
+#canvas[data-object-hover] { cursor: move }
+.canvas-surface { position: relative; touch-action: none }
+.selection-overlay { position: absolute; inset: 0; pointer-events: none }
+.selection-frame {
+  position: absolute;
+  border: 1.5px solid #287ac1;
+  box-shadow: 0 0 0 1px #f5fbffe0;
+}
+.selection-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  transform: translate(-50%, -50%);
+  border: 1px solid #287ac1;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px #002e5d46;
+  pointer-events: auto;
+  touch-action: none;
+}
 @media (max-width: 760px) {
   .editor-panel:has(.properties:not([hidden])) .stage { height: 420px }
   .properties { padding-inline: 8px }
