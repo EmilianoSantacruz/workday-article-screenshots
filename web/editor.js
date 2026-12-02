@@ -686,7 +686,16 @@ class CaptureEditor {
       ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
       : this.frameFor();
     const layout = this.outputLayout;
-    paintOutput(this.canvas, frame, layout, this.border, (context) => this.paintPreview(context, layout, moving));
+    let pixels = layout;
+    if (layout.screen) {
+      const displayed = this.canvas.getBoundingClientRect();
+      const density = Math.min(window.devicePixelRatio || 1, phoneHeightLimits.max / displayed.height);
+      pixels = {
+        width: Math.max(1, Math.round(displayed.width * density)),
+        height: Math.max(1, Math.round(displayed.height * density)),
+      };
+    }
+    paintOutput(this.canvas, frame, layout, this.border, (context) => this.paintPreview(context, layout, moving), pixels);
     this.showSelection(selected);
   }
 
