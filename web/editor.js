@@ -686,10 +686,12 @@ class CaptureEditor {
       ? drawImageOperations(this.image, this.original, this.operations.map((operation) => changes.get(operation.id) || operation))
       : this.frameFor();
     const layout = this.outputLayout;
-    paintOutput(this.canvas, frame, layout, this.border);
-    const context = this.canvas.getContext('2d');
+    paintOutput(this.canvas, frame, layout, this.border, (context) => this.paintPreview(context, layout, moving));
+    this.showSelection(selected);
+  }
+
+  paintPreview(context, layout, moving) {
     context.save();
-    if (layout.screen) clipPhoneScreen(context, layout, true);
     context.translate(layout.content.x, layout.content.y);
     const { width, height } = this.contentSize;
     context.scale(layout.content.width / width, layout.content.height / height);
@@ -730,7 +732,6 @@ class CaptureEditor {
     }
     if (this.tool === 'clone' && this.cloneSource) this.drawClonePreview(context);
     context.restore();
-    this.showSelection(selected);
   }
 
   drawRegionPreview(context, { x, y, width, height }, shaded) {

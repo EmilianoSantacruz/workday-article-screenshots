@@ -61,6 +61,6 @@ Alternatively, set the publishing source to **GitHub Actions** and run **Publish
 
 The app uses BYU Navy, BYU Royal, and IBM Plex Sans from the [BYU Web Theme](https://brand.byu.edu/web-theme) and [BYU's theme source](https://github.com/byuweb/byu-theme-components/blob/master/components/shared-styles/vars.sass). The capture mark is specific to this app.
 
-The app draws its own phone illustration using the body and display proportions in Apple's [iPhone 18 Pro specifications](https://www.apple.com/iphone-18-pro/specs/).
+Phone frame uses the frame PNG supplied by the BYU Workday team. The app positions the screenshot behind its transparent display opening so the camera and bezel remain visible.
 
 [ShareX](https://github.com/ShareX/ShareX) informed the selection modes, annotations, and capture-to-export workflow. Its main app uses Windows-specific APIs. BYU Workday Capture implements a shared editor for still images. Screen recording, scrolling capture, OCR, and automatic uploads are outside the first release.

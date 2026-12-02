@@ -436,9 +436,25 @@ function openPhoneFrame() {
 
 get('phone-frame').addEventListener('click', openPhoneFrame);
 phoneHeight.addEventListener('input', updatePhoneDimensions);
-get('phone-frame-form').addEventListener('submit', (event) => {
+get('phone-frame-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  applyImageSettings(phoneDialog, 'phone-frame-error', () => editor.setPhoneHeight(phoneHeight.valueAsNumber));
+  const screenshot = editor.image;
+  const submit = event.submitter;
+  if (submit) submit.disabled = true;
+  try {
+    await phoneFrameImage.decode();
+    if (phoneDialog.open && editor.image === screenshot && phoneHeight.reportValidity()) {
+      applyImageSettings(phoneDialog, 'phone-frame-error', () => editor.setPhoneHeight(phoneHeight.valueAsNumber));
+    }
+  } catch {
+    if (phoneDialog.open) {
+      const message = get('phone-frame-error');
+      message.textContent = 'The phone frame could not be loaded.';
+      message.hidden = false;
+    }
+  } finally {
+    if (submit) submit.disabled = false;
+  }
 });
 get('remove-phone-frame').addEventListener('click', () => {
   editor.setPhoneHeight(null);
