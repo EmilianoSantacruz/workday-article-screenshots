@@ -12,10 +12,10 @@
   <script src="annotation-text.js?v=2" defer></script>
   <script src="magnifier.js" defer></script>
   <script src="phone-frame.js?v=7" defer></script>
-  <script src="raster.js?v=10" defer></script>
+  <script src="raster.js?v=11" defer></script>
   <script src="export.js" defer></script>
-  <script src="editor.js?v=11" defer></script>
-  <script src="app.js?v=9" defer></script>
+  <script src="editor.js?v=12" defer></script>
+  <script src="app.js?v=10" defer></script>
 </head>
 <body>
   <img id="phone-frame-art" src="phone-frame.png" alt="" hidden>
@@ -74,7 +74,7 @@
             <button data-tool="spotlight" title="Spotlight (O)" aria-label="Spotlight" aria-pressed="false" disabled><i data-icon="spotlight"></i></button>
             <button data-tool="clone" title="Clone" aria-label="Clone" aria-pressed="false" disabled><i data-icon="clone"></i></button>
             <button data-tool="blur" title="Blur" aria-label="Blur" aria-pressed="false" disabled><i data-icon="blur"></i></button>
-            <button data-tool="pixelate" title="Pixelate" aria-label="Pixelate" aria-pressed="false" disabled><i data-icon="pixelate"></i></button>
+            <button data-tool="cut-out" title="Cut Out (X)" aria-label="Cut Out" aria-pressed="false" disabled><i data-icon="cut-out"></i></button>
             <button data-tool="callout" title="Callout (B)" aria-label="Callout" aria-pressed="false" disabled><i data-icon="callout"></i></button>
           </div>
           <div class="tools divider image-tools" role="group" aria-label="Image dimensions">
@@ -128,6 +128,7 @@
         <aside class="properties" id="properties" aria-labelledby="properties-heading" hidden>
           <h2 id="properties-heading">Properties</h2>
           <span class="property-title" id="property-title"></span>
+          <label class="property" id="cut-direction-row" hidden>Direction<select id="cut-direction" aria-label="Cut direction"><option value="auto">Auto</option><option value="y">Rows</option><option value="x">Columns</option></select></label>
           <label class="property" id="color-property">Color<input id="color" type="color" aria-label="Annotation color" value="#ff0000" disabled></label>
           <div class="swatches" id="swatches" role="group" aria-label="Quick colors" hidden></div>
           <label class="property" id="stroke-property">Stroke width (px)<input id="stroke" type="number" min="1" max="64" step="1" value="6" aria-label="Stroke width" disabled></label>
@@ -135,7 +136,7 @@
           <div class="region-controls" id="region-controls" hidden>
             <label class="property">Shape<select id="region-shape" aria-label="Shape"></select></label>
             <div class="effect-control" id="effect-strength-control" hidden>
-              <label id="effect-strength-label" for="effect-strength">Strength</label>
+              <label for="effect-strength">Blur radius</label>
               <output id="effect-strength-value" for="effect-strength"></output>
               <input id="effect-strength" type="range" min="1" max="80" step="1">
             </div>
@@ -248,7 +249,8 @@
     <p><strong>Clone</strong> copies the region you select. Click to place it, then drag a corner or use <strong>Enlarge to 2×</strong> to make a callout.</p>
     <p><strong>Callout</strong> adds an instruction label with a colored background. Double-click it to change the text, colors, or font.</p>
     <p><strong>Spotlight</strong> keeps the chosen shape unchanged. Use <strong>Shape</strong> and <strong>Outside tone</strong> in Properties to darken or lighten the surrounding image.</p>
-    <p><strong>Blur</strong> and <strong>Pixelate</strong> have shape and strength controls in Properties. Click an existing effect to adjust it.</p>
+    <p><strong>Blur</strong> has shape and strength controls in Properties. Click an existing effect to adjust it.</p>
+    <p><strong>Cut Out</strong> removes a strip and joins the remaining image. Drag up or down to remove rows, or left or right to remove columns. Use Properties to choose a direction explicitly.</p>
     <dl class="shortcuts">
       <div><dt>Paste an image</dt><dd>⌘+V (Mac) · Ctrl+V (Windows)</dd></div>
       <div><dt>Select all objects</dt><dd class="mod-shortcut" data-key="A"></dd></div>

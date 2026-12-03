@@ -27,7 +27,7 @@ const icons = {
   erase: '<path d="m3 15 10-10a2 2 0 0 1 3 0l4 4a2 2 0 0 1 0 3l-7 7H7Zm5-5 9 9m-4 0h8"/>',
   clone: '<path d="M4 20h16v-4H4zm5-4v-4a4 4 0 1 1 6 0v4m-9 5h12"/>',
   blur: '<path d="M12 3c2 3 6 6.8 6 10.5a6 6 0 0 1-12 0C6 9.8 10 6 12 3Z"/><path d="M9 14a3 3 0 0 0 3 3"/>',
-  pixelate: '<path d="M4 4h5v5H4zm6 6h5v5h-5zm6 6h4v4h-4zm0-12h4v4h-4zM4 16h4v4H4z"/>',
+  'cut-out': '<path d="M8 4H4v16h4m8-16h4v16h-4m-4-16v3m0 3v4m0 3v3"/>',
   border: '<rect x="3" y="3" width="18" height="18" rx="1"/><rect x="7" y="7" width="10" height="10" rx=".5"/>',
   resize: '<path d="M14 4h6v6M4 14v6h6m10-16-6 6M4 20l6-6"/><path d="M4 10V5a1 1 0 0 1 1-1h5m4 16h5a1 1 0 0 0 1-1v-5" opacity=".6"/>',
   rotate: '<path d="M4 11a8 8 0 1 1 3 7M4 5v6h6"/>',
@@ -62,7 +62,7 @@ const shapeMenu = get('shapes');
 const shapeOptions = get('shape-options');
 const shapeButtons = [...shapeOptions.querySelectorAll('[data-shape]')];
 for (const button of shapeButtons) toolNames.set(button.dataset.shape, button.getAttribute('aria-label'));
-const shortcutTools = { v: 'select', c: 'crop', a: 'arrow', l: 'line', e: 'ellipse', r: 'rectangle', p: 'pen', h: 'highlight', o: 'spotlight', t: 'text', n: 'step', s: 'erase', b: 'callout' };
+const shortcutTools = { v: 'select', c: 'crop', x: 'cut-out', a: 'arrow', l: 'line', e: 'ellipse', r: 'rectangle', p: 'pen', h: 'highlight', o: 'spotlight', t: 'text', n: 'step', s: 'erase', b: 'callout' };
 const arrowKeys = { arrowleft: [-1, 0], arrowup: [0, -1], arrowright: [1, 0], arrowdown: [0, 1] };
 const mac = /Mac/.test(navigator.platform);
 const modifier = mac ? '⌘' : 'Ctrl';
@@ -158,6 +158,8 @@ function spotlightValue(tone, customColor) {
 }
 
 function syncToolProperties(tool, selection) {
+  get('cut-direction-row').hidden = tool !== 'cut-out';
+  get('cut-direction').value = editor.cutDirection;
   const spotlight = tool === 'spotlight';
   const adjustable = adjustableEffects.has(tool);
   get('region-controls').hidden = !spotlight && !adjustable;
@@ -167,7 +169,6 @@ function syncToolProperties(tool, selection) {
     const options = editor.effectSettings[tool];
     const strength = selection?.strength ?? (selection ? effectDefaults[tool] : options.strength);
     get('region-shape').value = selection?.shape ?? (selection ? 'rectangle' : options.shape);
-    get('effect-strength-label').textContent = tool === 'blur' ? 'Blur radius' : 'Pixel size';
     get('effect-strength').value = strength;
     get('effect-strength-value').textContent = `${strength} px`;
   }
@@ -450,6 +451,10 @@ get('effect-strength').addEventListener('input', (event) => {
   editor.previewEffectStrength(event.target.valueAsNumber);
 });
 get('effect-strength').addEventListener('change', (event) => editor.setRegionEffect('strength', event.target.valueAsNumber));
+get('cut-direction').addEventListener('change', (event) => {
+  editor.cutDirection = event.target.value;
+  editor.queueRender();
+});
 function setTextProperty(key, value) {
   const selected = editor.selected;
   if (selected?.tool === 'text') editor.editAnnotation(selected.id, { textStyle: { ...annotationTextStyle(selected), [key]: value } });

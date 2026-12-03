@@ -4,7 +4,7 @@ const imageLimit = 16384;
 const shapeTools = new Set(['ellipse', 'oval', 'rectangle', 'rounded-rectangle', 'triangle', 'diamond']);
 const styledTools = new Set(['arrow', 'line', 'pen', 'text', 'step', 'highlight', ...shapeTools]);
 const regionEffects = new Set(['erase', 'pixelate', 'blur']);
-const adjustableEffects = new Set(['blur', 'pixelate']);
+const adjustableEffects = new Set(['blur']);
 const effectDefaults = { blur: 7, pixelate: 12 };
 
 function validImageSize(width, height) {
@@ -35,6 +35,21 @@ function transformFor(operation) {
 function resizeCanvas(canvas, { width, height }) {
   if (canvas.width !== width) canvas.width = width;
   if (canvas.height !== height) canvas.height = height;
+}
+
+function stripBox(axis, start, end, { width, height }) {
+  return axis === 'x'
+    ? { x: start, y: 0, width: end - start, height }
+    : { x: 0, y: start, width, height: end - start };
+}
+
+function keptStrips({ axis, start, end, before }) {
+  const length = axis === 'x' ? before.width : before.height;
+  const shift = start - end;
+  return [
+    { source: stripBox(axis, 0, start, before), dx: 0, dy: 0 },
+    { source: stripBox(axis, end, length, before), dx: axis === 'x' ? shift : 0, dy: axis === 'y' ? shift : 0 },
+  ].filter(({ source }) => source.width && source.height);
 }
 
 function resizeRaster(source, context) {
@@ -157,7 +172,12 @@ function drawImageOperations(image, original, operations, qualityResize = false,
       const context = spare.getContext('2d');
       context.clearRect(0, 0, spare.width, spare.height);
       context.save();
-      if (operation.tool === 'resize' && qualityResize) {
+      if (operation.tool === 'cut-out') {
+        for (const { source, dx, dy } of keptStrips(operation)) {
+          const { x, y, width, height } = source;
+          context.drawImage(frame, x, y, width, height, x + dx, y + dy, width, height);
+        }
+      } else if (operation.tool === 'resize' && qualityResize) {
         resizeRaster(frame, context);
       } else {
         const transform = operation.tool === 'resize'

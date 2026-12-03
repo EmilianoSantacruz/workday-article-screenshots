@@ -19,7 +19,7 @@ const toolHints = {
   callout: 'Click to add an instruction label with a colored background.',
   erase: 'Drag over an item to replace it with the surrounding background.',
   clone: 'Step 1 of 2 · Drag over the part of the screenshot you want to copy.',
-  pixelate: 'Drag over an area to pixelate it.',
+  'cut-out': 'Drag across rows or columns to remove a strip and join the two sides.',
   blur: 'Drag over an area to blur it.',
 };
 
@@ -43,6 +43,7 @@ class CaptureEditor {
     this.filled = false;
     this.spotlightShape = 'rectangle';
     this.spotlightTone = -60;
+    this.cutDirection = 'auto';
     this.spotlightColor = null;
     this.effectSettings = Object.fromEntries([...adjustableEffects].map((tool) => [tool, { shape: 'rectangle', strength: effectDefaults[tool] }]));
     this.zoom = 'fit';
@@ -269,7 +270,11 @@ class CaptureEditor {
     this.cropAnchor = null;
     this.cropCursor = null;
     this.cloneSource = null;
-    this.selectedIds = new Set(this.layers().map(({ operation }) => operation.id));
+    const layers = this.layers();
+    const visible = this.operations.some(({ tool }) => tool === 'cut-out')
+      ? layers.filter((layer) => this.visibleAnnotationBounds(layer))
+      : layers;
+    this.selectedIds = new Set(visible.map(({ operation }) => operation.id));
     this.update();
   }
 
@@ -453,23 +458,42 @@ class CaptureEditor {
   }
 
   layers() {
-    let matrix = new DOMMatrix();
+    const identity = new DOMMatrix();
+    let pieces = [{ matrix: identity, inverse: identity, clip: this.visibleImage }];
     const layers = [];
     for (let index = this.operations.length - 1; index >= 0; index--) {
       const operation = this.operations[index];
-      if (operation.size) matrix = matrix.multiply(transformFor(operation));
-      else layers.push({ operation, matrix, inverse: matrix.inverse() });
+      if (operation.tool === 'cut-out') {
+        // Reverse each surviving strip independently so annotations remain editable across the join.
+        const strips = keptStrips(operation);
+        pieces = pieces.flatMap((piece) => strips.flatMap(({ source, dx, dy }) => {
+          const clip = intersectBoxes(piece.clip, { ...source, x: source.x + dx, y: source.y + dy });
+          if (!clip) return [];
+          const matrix = piece.matrix.translate(dx, dy);
+          return [{ matrix, inverse: matrix.inverse(), clip: { ...clip, x: clip.x - dx, y: clip.y - dy } }];
+        }));
+      } else if (operation.size) {
+        const transform = transformFor(operation);
+        const inverse = transform.inverse();
+        pieces = pieces.map((piece) => {
+          const matrix = piece.matrix.multiply(transform);
+          return { matrix, inverse: matrix.inverse(), clip: mapBox(piece.clip, inverse) };
+        });
+      } else {
+        const primary = pieces.find(({ clip }) => pointInBox(operation.start, clip)) || pieces[0];
+        if (primary) layers.push({ ...primary, operation, pieces });
+      }
     }
     return layers;
   }
 
   hit(point) {
     const context = this.canvas.getContext('2d');
-    return this.layers().find(({ operation, inverse }) => {
+    return this.layers().find(({ operation, pieces }) => pieces.some(({ inverse, clip }) => {
       const originalPoint = inverse.transformPoint(point);
       const tolerance = 6 / this.scale * Math.max(Math.hypot(inverse.a, inverse.b), Math.hypot(inverse.c, inverse.d));
-      return hitsAnnotation(context, operation, originalPoint, tolerance);
-    });
+      return pointInBox(originalPoint, clip) && hitsAnnotation(context, operation, originalPoint, tolerance);
+    }));
   }
 
   start(event) {
@@ -670,6 +694,11 @@ class CaptureEditor {
       }
       return;
     }
+    if (tool === 'cut-out') {
+      const cut = this.cutStrip(start, end);
+      if (cut) this.applyCutOut(cut);
+      return;
+    }
     if (Math.abs(end.x - start.x) < 2 || Math.abs(end.y - start.y) < 2) return;
     operation.box = selectionBox(start, end);
     if (tool === 'erase') {
@@ -819,7 +848,14 @@ class CaptureEditor {
     if (this.draft && !moving && !this.draft.pendingLayer) {
       const draft = this.draft;
       const box = draft.tool === 'crop' ? cropPixelBox(draft.start, draft.end) : selectionBox(draft.start, draft.end);
-      if (draft.tool === 'marquee') {
+      if (draft.tool === 'cut-out') {
+        const cut = this.cutStrip(draft.start, draft.end);
+        if (cut) {
+          context.fillStyle = '#d2484460';
+          context.fillRect(cut.box.x, cut.box.y, cut.box.width, cut.box.height);
+          this.drawRegionPreview(context, cut.box, false);
+        }
+      } else if (draft.tool === 'marquee') {
         context.fillStyle = '#0072ce22';
         context.fillRect(box.x, box.y, box.width, box.height);
         this.drawRegionPreview(context, box, false);
@@ -871,15 +907,13 @@ class CaptureEditor {
     }
   }
 
-  visibleAnnotationBounds({ operation, matrix }) {
+  visibleAnnotationBounds({ operation, pieces }) {
     const ink = annotationInkBounds(this.canvas.getContext('2d'), operation);
-    const corners = boxCorners(ink).map((point) => matrix.transformPoint(point));
-    const { x, y, width, height } = this.visibleImage;
-    const left = Math.max(x, Math.min(...corners.map((point) => point.x)));
-    const top = Math.max(y, Math.min(...corners.map((point) => point.y)));
-    const right = Math.min(x + width, Math.max(...corners.map((point) => point.x)));
-    const bottom = Math.min(y + height, Math.max(...corners.map((point) => point.y)));
-    return right >= left && bottom >= top ? { x: left, y: top, width: right - left, height: bottom - top } : null;
+    const boxes = pieces.flatMap(({ matrix, clip }) => {
+      const visible = intersectBoxes(ink, clip);
+      return visible ? [mapBox(visible, matrix)] : [];
+    });
+    return boxes.length ? boundsOf(boxes.flatMap(boxCorners)) : null;
   }
 
   showSelection(layers) {
@@ -1006,6 +1040,28 @@ class CaptureEditor {
     this.append({ tool: 'crop', box, size: { width: box.width, height: box.height } });
   }
 
+  cutStrip(first, last) {
+    const dx = Math.abs(last.x - first.x);
+    const dy = Math.abs(last.y - first.y);
+    if (Math.max(dx, dy) * this.scale < 3) return null;
+    const axis = this.cutDirection === 'auto' ? (dx > dy ? 'x' : 'y') : this.cutDirection;
+    const start = Math.round(Math.min(first[axis], last[axis]));
+    const end = Math.round(Math.max(first[axis], last[axis]));
+    if (start === end) return null;
+    const before = this.contentSize;
+    return { tool: 'cut-out', axis, start, end, before, box: stripBox(axis, start, end, before) };
+  }
+
+  applyCutOut({ box, ...cut }) {
+    const width = cut.before.width - (cut.axis === 'x' ? box.width : 0);
+    const height = cut.before.height - (cut.axis === 'y' ? box.height : 0);
+    if (!width || !height) {
+      this.report(new Error('Leave at least one row or column of the image.'));
+      return;
+    }
+    this.append({ ...cut, size: { width, height } });
+  }
+
   zoomLoupe(event) {
     if (!this.image || this.tool !== 'crop' || this.loupeGesture || !event.deltaY) return;
     const point = this.point(event);
@@ -1080,6 +1136,30 @@ function circleEnd(start, end, bounds) {
 
 function boxCorners({ x, y, width, height }) {
   return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }];
+}
+
+function boundsOf(points) {
+  const xs = points.map(({ x }) => x);
+  const ys = points.map(({ y }) => y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+function mapBox(box, matrix) {
+  return boundsOf(boxCorners(box).map((point) => matrix.transformPoint(point)));
+}
+
+function intersectBoxes(a, b) {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const width = Math.min(a.x + a.width, b.x + b.width) - x;
+  const height = Math.min(a.y + a.height, b.y + b.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+
+function pointInBox(point, { x, y, width, height }) {
+  return point && point.x >= x && point.y >= y && point.x < x + width && point.y < y + height;
 }
 
 function annotationHandles(context, operation) {

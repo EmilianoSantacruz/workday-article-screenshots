@@ -13,15 +13,17 @@ New screenshots start with their original pixels and dimensions. Use **Border** 
 
 For mobile screenshots, open **Phone frame** and choose **Apply frame**. The framed export is 600 px tall by default. Change **Phone height** in **Phone frame** or **Resize** to scale the device and screenshot together. **Fit** uses the available editor space. **Original pixels** previews the capture at its source pixel scale, independently of the export size. Phone exports use Lanczos downsampling when reduced. The screenshot fills the rounded display proportionally. If its aspect ratio differs, the frame clips the edges evenly. **Remove frame** shows the full image again. **Workday preset** switches to the standard silver border.
 
+**Cut Out** (**X**) removes a full strip and joins the remaining image. Drag vertically to remove rows or horizontally to remove columns. Choose **Rows** or **Columns** in **Properties** to lock the direction. Use **Undo** to restore the cut.
+
 The **Properties** panel sits to the right of the canvas on larger screens. Click an object to select it from any tool. Drag it to move it, or drag a handle outside its outline to resize it. Hold **Shift** when resizing an image to adjust its width and height independently. With **Select and move**, drag over empty space to select multiple objects. Shift-click to add or remove objects, or press **⌘/Ctrl+A** to select them all. Drag any selected object to move them together. Use the arrow keys to nudge the selection, **Esc** to deselect, or **Delete** to remove it. To draw over an existing object, hold **Alt** (**Option** on Mac) while starting the gesture.
 
-**Blur** and **Pixelate** offer an adjustable shape and strength in **Properties**. Select an existing effect to change its shape or strength. **Spotlight** also supports a custom overlay color.
+**Blur** offers an adjustable shape and strength in **Properties**. Select an existing blur effect to change its shape or strength. **Spotlight** also supports a custom overlay color.
 
 **Text** supports multiple lines, font, size, bold, italic, underline, text color, and a separate outline color and width. Formatting applies to the whole text annotation. Double-click it or choose **Edit text** to reopen its settings.
 
 **Spotlight** adjusts the pixels outside the selected shape and keeps its interior unchanged. Choose a shape with the icon menu and set **Outside tone** to darken or lighten the surrounding image. You can move, resize, and edit the spotlight after drawing it.
 
-**Smart Erase** fills a selection with colors sampled from the pixels immediately around it. Select the whole item and leave clean background at the edges. It works best on solid backgrounds and simple gradients. **Clone** copies the rectangle you drag over. The moving preview shows where the copy will land. Click to place it, then drag a corner or choose **Enlarge to 2×** to show detail. **Callout** adds an instruction label with an editable colored background. **Blur** and **Pixelate** are available for visual effects.
+**Smart Erase** fills a selection with colors sampled from the pixels immediately around it. Select the whole item and leave clean background at the edges. It works best on solid backgrounds and simple gradients. **Clone** copies the rectangle you drag over. The moving preview shows where the copy will land. Click to place it, then drag a corner or choose **Enlarge to 2×** to show detail. **Callout** adds an instruction label with an editable colored background.
 
 On the web, direct access to the clipboard depends on browser permissions. The editor also accepts the system paste shortcut and image files.
 
