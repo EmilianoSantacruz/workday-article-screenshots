@@ -521,15 +521,16 @@ function enhanceFineDetail(canvas, box) {
   const context = canvas.getContext('2d');
   const output = context.getImageData(x, y, width, height);
   const { data } = output;
-  const luminance = new Uint8Array(width * height);
+  const stride = width * 4;
+  // Retain fractional luminance so faint antialiased strokes do not round away.
+  const luminance = new Uint16Array(width * height);
   for (let p = 0, i = 0; p < luminance.length; p++, i += 4) {
-    luminance[p] = (54 * data[i] + 183 * data[i + 1] + 19 * data[i + 2]) >> 8;
+    luminance[p] = (54 * data[i] + 183 * data[i + 1] + 19 * data[i + 2]) >> 4;
   }
   for (let row = 1; row < height - 1; row++) {
     for (let col = 1; col < width - 1; col++) {
       const p = row * width + col;
       const i = p * 4;
-      const stride = width * 4;
       if (data[i + 3] !== 255 || data[i - 1] !== 255 || data[i + 7] !== 255
         || data[i - stride - 1] !== 255 || data[i - stride + 3] !== 255 || data[i - stride + 7] !== 255
         || data[i + stride - 1] !== 255 || data[i + stride + 3] !== 255 || data[i + stride + 7] !== 255) continue;
@@ -540,17 +541,22 @@ function enhanceFineDetail(canvas, box) {
       const bottomLeft = luminance[p + width - 1], bottomRight = luminance[p + width + 1];
       const low = Math.min(center, left, right, above, below, topLeft, topRight, bottomLeft, bottomRight);
       const high = Math.max(center, left, right, above, below, topLeft, topRight, bottomLeft, bottomRight);
-      const range = high - low;
+      const range = (high - low) / 16;
       if (range < 10) continue;
-      const surround = (2 * (left + right + above + below) + topLeft + topRight + bottomLeft + bottomRight) / 12;
-      const edge = center - surround;
-      if (Math.abs(edge) < 2) continue;
-      // Emphasize neutral UI text and outlines more than saturated photo texture.
-      const saturation = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
-      const gain = saturation < 32 ? 0.95 : 0.6;
-      const limit = Math.min(26, range * 0.3);
-      const margin = Math.min(5, range * 0.05);
-      const adjust = Math.max(-limit, low - center - margin, Math.min(limit, high - center + margin, Math.round(edge * gain)));
+      // A narrow Gaussian keeps the sharpened edge within the antialiased stroke.
+      const blur = 0.4356 * center + 0.1122 * (left + right + above + below)
+        + 0.0289 * (topLeft + topRight + bottomLeft + bottomRight);
+      const edge = (center - blur) / 16;
+      if (Math.abs(edge) < 1) continue;
+      const darkest = Math.min(data[i], data[i + 1], data[i + 2]);
+      const lightest = Math.max(data[i], data[i + 1], data[i + 2]);
+      const saturation = lightest - darkest;
+      const gain = 0.6 * Math.max(0.4, 1 - saturation / 128);
+      const limit = Math.min(15, range * 0.18);
+      const margin = Math.min(4, range * 0.04);
+      const lower = Math.max(-limit, (low - center) / 16 - margin, -darkest);
+      const upper = Math.min(limit, (high - center) / 16 + margin, 255 - lightest);
+      const adjust = Math.round(Math.max(lower, Math.min(upper, edge * gain)));
       data[i] += adjust;
       data[i + 1] += adjust;
       data[i + 2] += adjust;
