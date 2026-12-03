@@ -286,8 +286,6 @@ function sync() {
   get('copy').disabled = !loaded || exporting || (!desktop && !navigator.clipboard?.write);
   get('save').disabled = !loaded || exporting;
   get('export-format').disabled = !loaded || exporting;
-  get('export-detail').hidden = !editor.canEnhanceExport;
-  get('enhance-detail').disabled = exporting;
   get('save-label').textContent = `Save ${formatNames[get('export-format').value]}`;
   get('zoom').disabled = !loaded;
   const sourceZoom = get('zoom').querySelector('[value="source"]');
@@ -381,7 +379,7 @@ async function exportImage(action) {
   exporting = true;
   sync();
   try {
-    const file = exportScreenshot(editor.outputCanvas(get('enhance-detail').checked), format);
+    const file = exportScreenshot(editor.outputCanvas(), format);
     if (desktop) {
       const bytes = new Uint8Array(await (await file).arrayBuffer());
       if (action === 'copy') await desktop.copy(bytes);

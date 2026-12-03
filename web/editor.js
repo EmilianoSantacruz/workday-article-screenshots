@@ -132,15 +132,14 @@ class CaptureEditor {
     return { width, height };
   }
 
-  get canEnhanceExport() {
-    if (!this.image) return false;
-    if (this.phoneHeight) return phoneDetailPixels(this.outputLayout).height > this.phoneHeight;
+  hasExportResampling(layout) {
+    if (layout.screen && Math.abs(layout.visible.height - layout.screen.height) >= 1) return true;
     let size = this.original;
     return this.operations.some((operation, index) => {
       if (!operation.size || (operation.tool === 'resize' && this.operations[index + 1]?.tool === 'resize')) return false;
-      const reduced = operation.tool === 'resize' && (operation.size.width < size.width || operation.size.height < size.height);
+      const resized = operation.tool === 'resize' && (operation.size.width !== size.width || operation.size.height !== size.height);
       size = operation.size;
-      return reduced;
+      return resized;
     });
   }
 
@@ -1042,13 +1041,13 @@ class CaptureEditor {
     });
   }
 
-  outputCanvas(enhanceDetail = false) {
+  outputCanvas() {
     const output = document.createElement('canvas');
     const layout = this.outputLayout;
     const frame = this.frameFor();
     if (layout.screen) paintPhoneResampled(output, frame, layout);
     else paintOutput(output, frame, layout, this.border);
-    if (enhanceDetail && this.canEnhanceExport) enhanceFineDetail(output, layout.screen || layout.content);
+    if (this.hasExportResampling(layout)) enhanceFineDetail(output, layout.screen || layout.content);
     return output;
   }
 

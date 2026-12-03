@@ -198,7 +198,6 @@ dialog .form-error { margin-bottom: 0; color: #a12626 }
 }
 
 .export-format { display: inline-flex; align-items: center }
-.export-detail { align-self: center; font-size: 12px; color: var(--navy); white-space: nowrap }
 .export-format select {
   min-height: 39px;
   padding: 0 6px;

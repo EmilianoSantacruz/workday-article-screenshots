@@ -529,17 +529,28 @@ function enhanceFineDetail(canvas, box) {
     for (let col = 1; col < width - 1; col++) {
       const p = row * width + col;
       const i = p * 4;
+      const stride = width * 4;
       if (data[i + 3] !== 255 || data[i - 1] !== 255 || data[i + 7] !== 255
-        || data[i - width * 4 + 3] !== 255 || data[i + width * 4 + 3] !== 255) continue;
+        || data[i - stride - 1] !== 255 || data[i - stride + 3] !== 255 || data[i - stride + 7] !== 255
+        || data[i + stride - 1] !== 255 || data[i + stride + 3] !== 255 || data[i + stride + 7] !== 255) continue;
       const center = luminance[p];
       const left = luminance[p - 1], right = luminance[p + 1];
       const above = luminance[p - width], below = luminance[p + width];
-      const edge = center - (left + right + above + below) / 4;
-      if (Math.abs(edge) < 3) continue;
-      // Limit sharpening to the local range to avoid adding bright or dark halos.
-      const lower = Math.min(center, left, right, above, below) - center;
-      const upper = Math.max(center, left, right, above, below) - center;
-      const adjust = Math.max(lower, Math.min(upper, Math.round(edge * 0.25)));
+      const topLeft = luminance[p - width - 1], topRight = luminance[p - width + 1];
+      const bottomLeft = luminance[p + width - 1], bottomRight = luminance[p + width + 1];
+      const low = Math.min(center, left, right, above, below, topLeft, topRight, bottomLeft, bottomRight);
+      const high = Math.max(center, left, right, above, below, topLeft, topRight, bottomLeft, bottomRight);
+      const range = high - low;
+      if (range < 10) continue;
+      const surround = (2 * (left + right + above + below) + topLeft + topRight + bottomLeft + bottomRight) / 12;
+      const edge = center - surround;
+      if (Math.abs(edge) < 2) continue;
+      // Emphasize neutral UI text and outlines more than saturated photo texture.
+      const saturation = Math.max(data[i], data[i + 1], data[i + 2]) - Math.min(data[i], data[i + 1], data[i + 2]);
+      const gain = saturation < 32 ? 0.95 : 0.6;
+      const limit = Math.min(26, range * 0.3);
+      const margin = Math.min(5, range * 0.05);
+      const adjust = Math.max(-limit, low - center - margin, Math.min(limit, high - center + margin, Math.round(edge * gain)));
       data[i] += adjust;
       data[i + 1] += adjust;
       data[i + 2] += adjust;
