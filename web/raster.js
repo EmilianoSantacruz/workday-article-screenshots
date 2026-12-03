@@ -511,3 +511,39 @@ function eraseRegion(context, { x, y, width, height }) {
   }
   context.putImageData(result, x, y);
 }
+
+function enhanceFineDetail(canvas, box) {
+  const x = Math.ceil(box.x);
+  const y = Math.ceil(box.y);
+  const width = Math.floor(box.x + box.width) - x;
+  const height = Math.floor(box.y + box.height) - y;
+  if (width < 3 || height < 3) return;
+  const context = canvas.getContext('2d');
+  const output = context.getImageData(x, y, width, height);
+  const { data } = output;
+  const luminance = new Uint8Array(width * height);
+  for (let p = 0, i = 0; p < luminance.length; p++, i += 4) {
+    luminance[p] = (54 * data[i] + 183 * data[i + 1] + 19 * data[i + 2]) >> 8;
+  }
+  for (let row = 1; row < height - 1; row++) {
+    for (let col = 1; col < width - 1; col++) {
+      const p = row * width + col;
+      const i = p * 4;
+      if (data[i + 3] !== 255 || data[i - 1] !== 255 || data[i + 7] !== 255
+        || data[i - width * 4 + 3] !== 255 || data[i + width * 4 + 3] !== 255) continue;
+      const center = luminance[p];
+      const left = luminance[p - 1], right = luminance[p + 1];
+      const above = luminance[p - width], below = luminance[p + width];
+      const edge = center - (left + right + above + below) / 4;
+      if (Math.abs(edge) < 3) continue;
+      // Limit sharpening to the local range to avoid adding bright or dark halos.
+      const lower = Math.min(center, left, right, above, below) - center;
+      const upper = Math.max(center, left, right, above, below) - center;
+      const adjust = Math.max(lower, Math.min(upper, Math.round(edge * 0.25)));
+      data[i] += adjust;
+      data[i + 1] += adjust;
+      data[i + 2] += adjust;
+    }
+  }
+  context.putImageData(output, x, y);
+}

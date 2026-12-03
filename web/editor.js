@@ -67,8 +67,14 @@ class CaptureEditor {
     this.surface.addEventListener('pointerdown', (event) => this.start(event));
     this.surface.addEventListener('pointermove', (event) => this.move(event));
     this.surface.addEventListener('pointerup', (event) => this.finish(event));
-    this.surface.addEventListener('pointercancel', () => this.cancel());
-    this.surface.addEventListener('lostpointercapture', () => this.cancel());
+    for (const type of ['pointercancel', 'lostpointercapture']) {
+      this.surface.addEventListener(type, (event) => {
+        if (this.draft?.pointer === event.pointerId) this.cancel();
+      });
+    }
+    stage.addEventListener('pointerdown', (event) => {
+      if (event.button === 0 && this.selectedIds.size && !this.draft && !this.surface.contains(event.target)) this.deselect();
+    });
     this.surface.addEventListener('pointerleave', () => {
       this.hover = null;
       this.loupeScroll = 0;
@@ -126,11 +132,23 @@ class CaptureEditor {
     return { width, height };
   }
 
+  get canEnhanceExport() {
+    if (!this.image) return false;
+    if (this.phoneHeight) return phoneDetailPixels(this.outputLayout).height > this.phoneHeight;
+    let size = this.original;
+    return this.operations.some((operation, index) => {
+      if (!operation.size || (operation.tool === 'resize' && this.operations[index + 1]?.tool === 'resize')) return false;
+      const reduced = operation.tool === 'resize' && (operation.size.width < size.width || operation.size.height < size.height);
+      size = operation.size;
+      return reduced;
+    });
+  }
+
   colorFor(tool) { return this.colors[tool === 'highlight' ? 'highlight' : 'regular']; }
   get hint() {
     if (this.selectedIds.size > 1) return 'Drag a selected object to move everything together.';
     if (this.selected) return 'Drag to move. Drag a handle to resize.';
-    if (this.tool === 'crop' && this.cropAnchor) return 'Move the second corner with the arrow keys. Press Enter to crop.';
+    if (this.tool === 'crop' && this.cropAnchor) return 'Click the second corner or adjust it with the arrow keys, then press Enter.';
     if (this.tool === 'clone' && this.cloneSource) return 'Step 2 of 2 · Move the preview, then click to place the copy.';
     return toolHints[this.tool];
   }
@@ -459,15 +477,23 @@ class CaptureEditor {
     if (!this.image || event.button !== 0 || this.draft) return;
     const point = this.point(event);
     const handleElement = event.target.closest('[data-resize-handle]');
-    const handle = handleElement && this.resizeHandles[Number(handleElement.dataset.resizeHandle)];
-    if (!handle && !this.insideImage(point)) {
+    const handle = handleElement && this.handleOwner === this.selected?.id && this.resizeHandles[Number(handleElement.dataset.resizeHandle)];
+    const preciseCrop = this.tool === 'crop' && (this.cropCursor || this.cropAnchor);
+    if (!handle && !preciseCrop && !this.insideImage(point)) {
       this.deselect();
       return;
     }
 
     const layer = handle ? this.layers().find(({ operation }) => operation.id === this.selected?.id)
-      : (this.tool === 'select' || !event.altKey) && this.hit(point);
+      : !preciseCrop && (this.tool === 'select' || !event.altKey) && this.hit(point);
     if (layer) {
+      const clickTool = ['text', 'callout', 'step'].includes(this.tool) || (this.tool === 'clone' && this.cloneSource);
+      if (!handle && this.tool !== 'select' && !clickTool && !event.shiftKey) {
+        this.beginDrawing(event, point);
+        this.draft.pendingLayer = layer;
+        this.draft.press = { x: event.clientX, y: event.clientY };
+        return;
+      }
       const { id } = layer.operation;
       this.tool = 'select';
       this.cloneSource = null;
@@ -496,12 +522,6 @@ class CaptureEditor {
       this.draft = { tool: 'marquee', start: point, end: point, pointer: event.pointerId };
       return;
     }
-    if (this.tool === 'crop') {
-      this.cropCursor = null;
-      this.cropAnchor = null;
-      this.onChange();
-    }
-
     if (this.tool === 'clone' && this.cloneSource) {
       this.addImage(this.cloneSource.image, point, true);
       return;
@@ -523,12 +543,23 @@ class CaptureEditor {
       this.addAnnotation({ tool: 'step', start: point, number, ...style });
       return;
     }
+    this.beginDrawing(event, point);
+  }
+
+  beginDrawing(event, point) {
     this.surface.setPointerCapture(event.pointerId);
+    const style = { color: this.colorFor(this.tool), width: this.width, filled: this.filled };
     const start = this.tool === 'ellipse' ? { x: Math.round(point.x), y: Math.round(point.y) } : point;
     this.draft = { tool: this.tool, start, end: start, pointer: event.pointerId, ...style };
     if (this.tool === 'crop') {
-      this.draft.rawEnd = start;
+      const hover = this.hover && Math.hypot(event.clientX - this.hover.x, event.clientY - this.hover.y) < 1.25;
+      const pixel = this.cropPixel(this.cropCursor || (hover ? this.hover.point : point));
+      const raw = this.cropPixel(point);
+      this.draft.start = this.cropAnchor || pixel;
+      this.draft.end = pixel;
+      this.draft.rawEnd = raw;
       this.draft.cropOffset = { x: 0, y: 0 };
+      this.draft.press = { x: event.clientX, y: event.clientY };
     }
     if (this.tool === 'spotlight') {
       this.draft.shape = this.spotlightShape;
@@ -541,16 +572,23 @@ class CaptureEditor {
   }
 
   move(event) {
+    const draft = this.draft?.pointer === event.pointerId ? this.draft : null;
+    if (draft?.pendingLayer) {
+      if (Math.hypot(event.clientX - draft.press.x, event.clientY - draft.press.y) < 3) return;
+      draft.pendingLayer = null;
+    }
     const cropDrag = this.draft?.tool === 'crop' && this.draft.pointer === event.pointerId;
     if (this.image && (this.tool === 'crop' || this.tool === 'clone')) {
       const hadCursor = Boolean(this.cropCursor);
-      if (!cropDrag) this.cropCursor = null;
+      if (!cropDrag && (!this.cropPointerOrigin || Math.hypot(event.clientX - this.cropPointerOrigin.x, event.clientY - this.cropPointerOrigin.y) >= 3)) {
+        this.cropCursor = null;
+      }
       const point = this.point(event);
       this.hover = cropDrag || this.insideImage(point) ? { point, x: event.clientX, y: event.clientY } : null;
       this.queueRender(this.tool === 'crop' && !cropDrag && !hadCursor && !this.cropAnchor);
     }
     if (this.draft?.pointer !== event.pointerId) {
-      const canSelect = this.image && (this.tool === 'select' || !event.altKey);
+      const canSelect = this.image && !this.cropCursor && !this.cropAnchor && (this.tool === 'select' || !event.altKey);
       const point = canSelect && this.point(event);
       this.canvas.toggleAttribute('data-object-hover', Boolean(point && this.insideImage(point) && this.hit(point)));
       return;
@@ -563,9 +601,13 @@ class CaptureEditor {
       const point = this.clamp(this.point(event));
       if (cropDrag) {
         const { cropOffset } = this.draft;
-        this.draft.rawEnd = point;
-        this.draft.end = this.clamp({ x: point.x + cropOffset.x, y: point.y + cropOffset.y });
-        if (this.cropCursor) this.cropCursor = this.cropPixel(this.draft.end);
+        const press = this.draft.press;
+        if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 1.25) return;
+        this.draft.press = null;
+        this.draft.rawEnd = this.cropPixel(point);
+        const { x, y } = this.draft.rawEnd;
+        this.draft.end = this.cropPixel({ x: x + cropOffset.x, y: y + cropOffset.y });
+        if (this.cropCursor) this.cropCursor = this.draft.end;
       } else {
         this.draft.end = point;
       }
@@ -583,9 +625,17 @@ class CaptureEditor {
 
   finish(event) {
     if (this.draft?.pointer !== event.pointerId) return;
-    this.move(event);
-    const { pointer, ...operation } = this.draft;
+    const crop = this.draft.tool === 'crop' && !this.draft.pendingLayer;
+    const nearHover = crop && this.hover && Math.hypot(event.clientX - this.hover.x, event.clientY - this.hover.y) < 1.25;
+    if (!nearHover) this.move(event);
+    const { pointer, pendingLayer, press, ...operation } = this.draft;
     this.cancel();
+    if (pendingLayer) {
+      this.select('select');
+      this.selectedIds.add(pendingLayer.operation.id);
+      this.update();
+      return;
+    }
     if (operation.moving) {
       const { layers, delta, handle, shift } = operation;
       if (Math.hypot(delta.x, delta.y) >= 0.05) this.commitMoves(layers, delta, handle, shift);
@@ -611,8 +661,14 @@ class CaptureEditor {
       return;
     }
     if (tool === 'crop') {
-      const box = selectionBox(start, end);
-      if (box.width && box.height && Math.hypot(end.x - start.x, end.y - start.y) >= 1) this.applyCrop(box);
+      if (this.cropAnchor || start.x !== end.x || start.y !== end.y) {
+        this.applyCrop(cropPixelBox(start, end));
+      } else {
+        this.cropAnchor = end;
+        this.cropCursor = end;
+        this.cropPointerOrigin = { x: event.clientX, y: event.clientY };
+        this.update();
+      }
       return;
     }
     if (Math.abs(end.x - start.x) < 2 || Math.abs(end.y - start.y) < 2) return;
@@ -761,9 +817,9 @@ class CaptureEditor {
     context.beginPath();
     context.rect(0, 0, width, height);
     context.clip();
-    if (this.draft && !moving) {
+    if (this.draft && !moving && !this.draft.pendingLayer) {
       const draft = this.draft;
-      const box = selectionBox(draft.start, draft.end);
+      const box = draft.tool === 'crop' ? cropPixelBox(draft.start, draft.end) : selectionBox(draft.start, draft.end);
       if (draft.tool === 'marquee') {
         context.fillStyle = '#0072ce22';
         context.fillRect(box.x, box.y, box.width, box.height);
@@ -775,7 +831,7 @@ class CaptureEditor {
       }
     }
     if (this.tool === 'crop') {
-      if (this.cropAnchor) this.drawRegionPreview(context, this.keyboardCropBox(), true);
+      if (this.cropAnchor && this.draft?.tool !== 'crop') this.drawRegionPreview(context, this.keyboardCropBox(), true);
       if (this.cropCursor) {
         const { x, y } = this.cropCursor;
         const arm = 5 / this.scale;
@@ -831,6 +887,7 @@ class CaptureEditor {
     const boxes = layers.map((layer) => this.visibleAnnotationBounds(layer)).filter(Boolean);
     this.selectionOverlay.hidden = !boxes.length;
     this.resizeHandles = [];
+    this.handleOwner = layers.length === 1 ? layers[0].operation.id : null;
     if (!boxes.length) return;
     const { x, y, sx, sy } = this.viewMapping();
     // A screen-space gap keeps the frame and handles clear of the painted pixels at every zoom.
@@ -893,7 +950,7 @@ class CaptureEditor {
     context.restore();
   }
 
-  cropPixel(point = this.cropCursor || this.hover?.point) {
+  cropPixel(point = this.cropCursor || (this.draft?.tool === 'crop' ? this.draft.end : this.hover?.point)) {
     const { x, y, width, height } = this.visibleImage;
     return {
       x: Math.max(Math.floor(x), Math.min(Math.ceil(x + width) - 1, Math.floor(point?.x ?? x + width / 2))),
@@ -913,18 +970,15 @@ class CaptureEditor {
   moveCropCursor(dx, dy) {
     if (this.draft?.tool === 'crop') {
       const { end, rawEnd } = this.draft;
-      const from = this.cropPixel(end);
-      const target = this.cropPixel({ x: from.x + dx, y: from.y + dy });
-      this.draft.end = this.clamp({
-        x: dx ? target.x + Math.min(end.x - from.x, 0.999999) : end.x,
-        y: dy ? target.y + Math.min(end.y - from.y, 0.999999) : end.y,
-      });
-      this.draft.cropOffset = { x: this.draft.end.x - rawEnd.x, y: this.draft.end.y - rawEnd.y };
+      const target = this.cropPixel({ x: end.x + dx, y: end.y + dy });
+      this.draft.end = target;
+      this.draft.cropOffset = { x: target.x - rawEnd.x, y: target.y - rawEnd.y };
       this.cropCursor = target;
       this.queueRender();
       return;
     }
     const { x, y } = this.cropPixel();
+    if (!this.cropCursor) this.cropPointerOrigin = this.hover;
     this.cropCursor = this.cropPixel({ x: x + dx, y: y + dy });
     const position = this.cropPixelPosition();
     const viewport = this.stage.getBoundingClientRect();
@@ -934,19 +988,14 @@ class CaptureEditor {
   }
 
   keyboardCropBox() {
-    const { x, y } = this.cropPixel();
-    return {
-      x: Math.min(x, this.cropAnchor.x),
-      y: Math.min(y, this.cropAnchor.y),
-      width: Math.abs(x - this.cropAnchor.x) + 1,
-      height: Math.abs(y - this.cropAnchor.y) + 1,
-    };
+    return cropPixelBox(this.cropAnchor, this.cropPixel());
   }
 
   setCropCorner() {
     if (this.cropAnchor) {
       this.applyCrop(this.keyboardCropBox());
     } else {
+      if (!this.cropCursor) this.cropPointerOrigin = this.hover;
       this.cropCursor = this.cropPixel();
       this.cropAnchor = this.cropCursor;
       this.update();
@@ -982,8 +1031,8 @@ class CaptureEditor {
       this.magnifier.hide();
       return;
     }
-    const box = this.cropAnchor ? this.keyboardCropBox()
-      : this.draft?.tool === 'crop' ? selectionBox(this.draft.start, this.draft.end) : null;
+    const box = this.draft?.tool === 'crop' && !this.draft.pendingLayer ? cropPixelBox(this.draft.start, this.draft.end)
+      : this.cropAnchor ? this.keyboardCropBox() : null;
     this.magnifier.show({
       frame: this.frameFor(),
       pixel: this.cropPixel(),
@@ -993,16 +1042,26 @@ class CaptureEditor {
     });
   }
 
-  outputCanvas() {
+  outputCanvas(enhanceDetail = false) {
     const output = document.createElement('canvas');
     const layout = this.outputLayout;
     const frame = this.frameFor();
     if (layout.screen) paintPhoneResampled(output, frame, layout);
     else paintOutput(output, frame, layout, this.border);
+    if (enhanceDetail && this.canEnhanceExport) enhanceFineDetail(output, layout.screen || layout.content);
     return output;
   }
 
   exportPng() { return canvasBlob(this.outputCanvas(), 'image/png'); }
+}
+
+function cropPixelBox(first, last) {
+  return {
+    x: Math.min(first.x, last.x),
+    y: Math.min(first.y, last.y),
+    width: Math.abs(first.x - last.x) + 1,
+    height: Math.abs(first.y - last.y) + 1,
+  };
 }
 
 function imageSize(image) {
