@@ -25,6 +25,7 @@ function selectionBox(start, end) {
 function transformFor(operation) {
   switch (operation.tool) {
     case 'crop': return new DOMMatrix().translate(-operation.box.x, -operation.box.y);
+    case 'pad': return new DOMMatrix().translate(operation.offset.x, operation.offset.y);
     case 'resize': return new DOMMatrix().scale(operation.size.width / operation.before.width, operation.size.height / operation.before.height);
     case 'rotate': return new DOMMatrix([0, 1, -1, 0, operation.before.height, 0]);
     case 'flip': return new DOMMatrix([-1, 0, 0, 1, operation.before.width, 0]);
@@ -180,6 +181,10 @@ function drawImageOperations(image, original, operations, qualityResize = false,
       } else if (operation.tool === 'resize' && qualityResize) {
         resizeRaster(frame, context);
       } else {
+        if (operation.tool === 'pad') {
+          context.fillStyle = operation.color;
+          context.fillRect(0, 0, spare.width, spare.height);
+        }
         const transform = operation.tool === 'resize'
           ? new DOMMatrix().scale(operation.size.width / frame.width, operation.size.height / frame.height)
           : transformFor(operation);
@@ -584,3 +589,4 @@ function enhanceFineDetail(canvas, box) {
   }
   context.putImageData(output, x, y);
 }
+

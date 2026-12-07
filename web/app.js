@@ -4,6 +4,7 @@ const icons = {
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.1 9a2.9 2.9 0 1 1 4.9 2.1c-1.5 1.1-2 1.4-2 2.6m0 2.8v.1"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>',
   phone: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 5h2m-3 14h4"/>',
+  desktop: '<rect x="3" y="4" width="18" height="13" rx="1.5"/><path d="M8 21h8m-4-4v4"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
@@ -214,7 +215,7 @@ const editor = new CaptureEditor(canvas, stage, sync, requestText, report);
 const quickColors = [
   ['Red', defaultRed], ['Orange', '#f97316'], ['Yellow', '#facc15'], ['Green', '#15803d'],
   ['Blue', '#0062b8'], ['Purple', '#7e22ce'], ['Black', '#141414'], ['White', '#ffffff'],
-  ['Silver', workdayBorder.color],
+  ['Silver', desktopBorder.color],
 ];
 function createSwatches(container, onPick) {
   const swatches = quickColors.map(([name, color]) => {
@@ -278,7 +279,7 @@ function sync() {
   get('edit-text').textContent = selection?.callout ? 'Edit callout' : 'Edit text';
   get('enlarge-clone').hidden = !selection?.clone;
   canvas.dataset.tool = editor.tool;
-  for (const action of ['resize', 'rotate', 'flip', 'insert-image', 'workday-preset', 'phone-frame']) get(action).disabled = !loaded;
+  for (const action of ['resize', 'rotate', 'flip', 'insert-image', 'desktop-preset', 'phone-frame']) get(action).disabled = !loaded;
   get('border').disabled = !loaded || Boolean(editor.phoneHeight);
   get('border').title = editor.phoneHeight ? 'Remove the phone frame to edit the border.' : '';
   get('phone-frame').setAttribute('aria-pressed', String(Boolean(editor.phoneHeight)));
@@ -487,10 +488,10 @@ get('overlay-input').addEventListener('change', (event) => {
   event.target.value = '';
   insertImage(file);
 });
-get('workday-preset').addEventListener('click', () => {
+get('desktop-preset').addEventListener('click', () => {
   try {
-    editor.applyWorkdayPreset();
-    notify(`Workday preset applied · ${editor.bounds.width} × ${editor.bounds.height} px.`);
+    editor.applyDesktopPreset();
+    notify(`Desktop format applied · ${editor.bounds.width} × ${editor.bounds.height} px.`);
   } catch (error) {
     report(error);
   }
@@ -513,7 +514,29 @@ function openPhoneFrame() {
   phoneDialog.showModal();
 }
 
-get('phone-frame').addEventListener('click', openPhoneFrame);
+get('phone-frame').addEventListener('click', async () => {
+  if (editor.phoneHeight) {
+    editor.setPhoneHeight(null);
+    notify('Phone frame removed.');
+    return;
+  }
+  if (!editor.image || busy) return;
+  const screenshot = editor.image;
+  busy = true;
+  sync();
+  try {
+    await phoneFrameImage.decode();
+    if (editor.image === screenshot) {
+      editor.setPhoneHeight(defaultPhoneHeight);
+      notify(`Phone frame applied · ${defaultPhoneHeight} px high.`);
+    }
+  } catch {
+    report(new Error('The phone frame could not be loaded.'));
+  } finally {
+    busy = false;
+    sync();
+  }
+});
 phoneHeight.addEventListener('input', updatePhoneDimensions);
 get('phone-frame-form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -567,10 +590,10 @@ get('zoom').addEventListener('change', (event) => {
   editor.queueRender();
 });
 get('border').addEventListener('click', () => {
-  get('border-thickness').value = editor.border?.thickness ?? workdayBorder.thickness;
-  borderColor.value = editor.border?.color ?? workdayBorder.color;
+  get('border-thickness').value = editor.border?.thickness ?? desktopBorder.thickness;
+  borderColor.value = editor.border?.color ?? desktopBorder.color;
   syncBorderSwatches(borderColor.value);
-  get('border-radius').value = editor.border?.radius ?? workdayBorder.radius;
+  get('border-radius').value = editor.border?.radius ?? desktopBorder.radius;
   get('remove-border').hidden = !editor.border;
   get('border-error').hidden = true;
   borderDialog.showModal();
@@ -712,3 +735,4 @@ stage.addEventListener('drop', (event) => {
 
 for (const item of document.querySelectorAll('.mod-shortcut')) item.textContent = `${modifier} + ${item.dataset.key}`;
 sync();
+

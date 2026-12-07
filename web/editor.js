@@ -24,7 +24,7 @@ const toolHints = {
 };
 
 const imageSizeError = 'Use up to 36 megapixels, with a maximum of 16,384 pixels on either side.';
-const workdayBorder = Object.freeze({ thickness: 4, color: '#c0c0c0', radius: 1 });
+const desktopBorder = Object.freeze({ thickness: 1, color: '#c0c0c0', radius: 0 });
 const defaultRed = '#ff0000';
 const loupeScales = [3, 5, 7, 9, 11, 15, 21, 31, 41];
 
@@ -357,24 +357,32 @@ class CaptureEditor {
     this.commit({ ...this.revision, phoneHeight: height });
   }
 
-  applyWorkdayPreset() {
+  applyDesktopPreset() {
     const before = this.contentSize;
-    const padding = workdayBorder.thickness * 2;
-    const width = 1000 - padding;
-    const height = Math.max(1, Math.round(before.height * width / before.width));
-    if (!validImageSize(1000, height + padding)) {
-      throw new Error('The proportional Workday preset is too tall for this image. ' + imageSizeError);
+    const targetHeight = Math.max(1, Math.round(before.width * 9 / 16));
+    let operation = null;
+    if (before.height > targetHeight) {
+      const box = { x: 0, y: Math.floor((before.height - targetHeight) / 2), width: before.width, height: targetHeight };
+      operation = { tool: 'crop', box, size: { width: box.width, height: box.height } };
+    } else if (before.height < targetHeight) {
+      operation = {
+        tool: 'pad',
+        size: { width: before.width, height: targetHeight },
+        offset: { x: 0, y: Math.floor((targetHeight - before.height) / 2) },
+        color: '#ffffff',
+      };
     }
-    const operations = width === before.width ? this.operations : [...this.operations, {
-      tool: 'resize',
-      before,
-      size: { width, height },
-    }];
+    const size = operation?.size || before;
+    if (!validImageSize(size.width, size.height)
+      || !validImageSize(size.width + desktopBorder.thickness * 2, size.height + desktopBorder.thickness * 2)) {
+      throw new Error('The Desktop format is too large for this image. ' + imageSizeError);
+    }
+    const operations = operation ? [...this.operations, operation] : this.operations;
     const { thickness, color, radius } = this.border || {};
-    if (!this.phoneHeight && operations === this.operations && thickness === workdayBorder.thickness
-      && color === workdayBorder.color && radius === workdayBorder.radius) return;
+    if (!this.phoneHeight && operations === this.operations && thickness === desktopBorder.thickness
+      && color === desktopBorder.color && radius === desktopBorder.radius) return;
     this.cloneSource = null;
-    this.commit({ operations, border: workdayBorder, phoneHeight: null });
+    this.commit({ operations, border: desktopBorder, phoneHeight: null });
   }
 
   resize(width, height) {
@@ -1219,3 +1227,4 @@ function translateAnnotation(operation, { x, y }) {
   }
   return moved;
 }
+
