@@ -25,7 +25,7 @@ const toolHints = {
 
 const imageSizeError = 'Use up to 36 megapixels, with a maximum of 16,384 pixels on either side.';
 const desktopBorder = Object.freeze({ thickness: 1, color: '#c0c0c0', radius: 0 });
-const defaultRed = '#ff0000';
+const defaultRed = '#f23c3c';
 const loupeScales = [3, 5, 7, 9, 11, 15, 21, 31, 41];
 
 class CaptureEditor {
@@ -39,7 +39,7 @@ class CaptureEditor {
     this.lastShape = this.tool;
     this.selectedIds = new Set();
     this.colors = { regular: defaultRed, highlight: defaultRed };
-    this.width = 6;
+    this.width = 7;
     this.filled = false;
     this.spotlightShape = 'rectangle';
     this.spotlightTone = -60;

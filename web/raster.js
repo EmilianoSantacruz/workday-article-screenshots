@@ -421,7 +421,7 @@ function traceShape(context, tool, { x, y, width, height }) {
       context.rect(x, y, width, height);
       break;
     case 'rounded-rectangle':
-      context.roundRect(x, y, width, height, Math.min(16, width / 4, height / 4));
+      context.roundRect(x, y, width, height, Math.min(2, width / 4, height / 4));
       break;
     case 'triangle':
       context.moveTo(middleX, y);
