@@ -92,7 +92,7 @@ for (const [value, [label]] of annotationFonts) {
   get('text-font').add(new Option(label, value));
   get('property-font').add(new Option(label, value));
 }
-for (const shape of ['rectangle', 'rounded-rectangle', 'oval', 'ellipse', 'triangle', 'diamond']) {
+for (const shape of ['rectangle', 'oval', 'ellipse', 'triangle', 'diamond']) {
   get('region-shape').add(new Option(toolNames.get(shape), shape));
 }
 
@@ -271,6 +271,10 @@ function sync() {
   get('stroke-property').hidden = !styled || tool === 'highlight' || tool === 'text';
   get('stroke').disabled = get('stroke-property').hidden;
   get('stroke').value = selection?.width || editor.width;
+  const radiusControl = tool === 'rectangle' && selectedCount < 2;
+  get('radius-property').hidden = !radiusControl;
+  get('radius').disabled = !radiusControl;
+  get('radius').value = selection?.radius ?? editor.radius;
   get('fill-property').hidden = !fillable;
   get('fill').checked = selection ? Boolean(selection.filled) : Boolean(editor.filled);
   syncToolProperties(tool, selection);
@@ -571,6 +575,9 @@ get('redo').addEventListener('click', () => editor.history(1));
 get('color').addEventListener('change', (event) => {
   editor.setStyle('color', event.target.value);
   sync();
+});
+get('radius').addEventListener('change', (event) => {
+  if (event.target.value !== '' && event.target.validity.valid) editor.setStyle('radius', event.target.valueAsNumber);
 });
 get('stroke').addEventListener('change', (event) => {
   if (event.target.value && event.target.validity.valid) editor.setStyle('width', event.target.valueAsNumber);

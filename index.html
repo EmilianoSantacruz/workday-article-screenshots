@@ -12,10 +12,10 @@
   <script src="annotation-text.js?v=2" defer></script>
   <script src="magnifier.js" defer></script>
   <script src="phone-frame.js?v=7" defer></script>
-  <script src="raster.js?v=14" defer></script>
+  <script src="raster.js?v=15" defer></script>
   <script src="export.js" defer></script>
-  <script src="editor.js?v=15" defer></script>
-  <script src="app.js?v=13" defer></script>
+  <script src="editor.js?v=16" defer></script>
+  <script src="app.js?v=14" defer></script>
 </head>
 <body>
   <img id="phone-frame-art" src="phone-frame.png" alt="" hidden>
@@ -54,12 +54,11 @@
           <div class="tools divider" role="group" aria-label="Annotations">
             <button data-tool="arrow" title="Arrow (A)" aria-label="Arrow" aria-pressed="false" disabled><i data-icon="arrow"></i></button>
             <button data-tool="line" title="Line (L)" aria-label="Line" aria-pressed="false" disabled><i data-icon="line"></i></button>
-            <button type="button" id="shapes" class="shape-trigger" popovertarget="shape-options" aria-controls="shape-options" aria-expanded="false" aria-label="Shapes" title="Shapes" disabled><i id="shape-icon" data-icon="rounded-rectangle"></i><i class="shape-chevron" data-icon="chevron-down"></i></button>
+            <button type="button" id="shapes" class="shape-trigger" popovertarget="shape-options" aria-controls="shape-options" aria-expanded="false" aria-label="Shapes" title="Shapes" disabled><i id="shape-icon" data-icon="rectangle"></i><i class="shape-chevron" data-icon="chevron-down"></i></button>
             <div id="shape-options" popover role="group" aria-label="Shape options">
               <button type="button" data-shape="ellipse" aria-label="Circle" title="Circle"><i data-icon="ellipse"></i></button>
               <button type="button" data-shape="oval" aria-label="Oval" title="Oval"><i data-icon="oval"></i></button>
               <button type="button" data-shape="rectangle" aria-label="Rectangle" title="Rectangle"><i data-icon="rectangle"></i></button>
-              <button type="button" data-shape="rounded-rectangle" aria-label="Rounded rectangle" title="Rounded rectangle"><i data-icon="rounded-rectangle"></i></button>
               <button type="button" data-shape="triangle" aria-label="Triangle" title="Triangle"><i data-icon="triangle"></i></button>
               <button type="button" data-shape="diamond" aria-label="Diamond" title="Diamond"><i data-icon="diamond"></i></button>
             </div>
@@ -131,7 +130,8 @@
           <label class="property" id="cut-direction-row" hidden>Direction<select id="cut-direction" aria-label="Cut direction"><option value="auto">Auto</option><option value="y">Rows</option><option value="x">Columns</option></select></label>
           <label class="property" id="color-property">Color<input id="color" type="color" aria-label="Annotation color" value="#ff0000" disabled></label>
           <div class="swatches" id="swatches" role="group" aria-label="Quick colors" hidden></div>
-          <label class="property" id="stroke-property">Stroke width (px)<input id="stroke" type="number" min="1" max="64" step="1" value="6" aria-label="Stroke width" disabled></label>
+          <label class="property" id="stroke-property">Stroke width (px)<input id="stroke" type="number" min="1" max="64" step="1" value="7" aria-label="Stroke width" disabled></label>
+          <label class="property" id="radius-property" hidden>Corner radius (px)<input id="radius" type="number" min="0" max="256" step="1" value="2" aria-label="Corner radius" disabled></label>
           <label class="property check-label" id="fill-property" hidden><input type="checkbox" id="fill"> Solid fill</label>
           <div class="region-controls" id="region-controls" hidden>
             <label class="property">Shape<select id="region-shape" aria-label="Shape"></select></label>
