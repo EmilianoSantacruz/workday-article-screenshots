@@ -5,7 +5,7 @@ A desktop screenshot tool and web editor for BYU Workday articles. Images are pr
 ## Capture and edit
 
 1. Choose **Open image**, drop an image onto the editor, or paste a screenshot with **⌘+V** on Mac or **Ctrl+V** on Windows. Open **Crop** to use the circular magnifier. It shows an image-pixel grid, coordinates, HEX and RGB color, and the selection dimensions. Scroll or pinch over the image to zoom. The arrow keys move the editor crosshair by one image pixel, or ten with **Shift**, even with the mouse button held down. Click or start a drag to keep the pixel selected with the arrow keys. Release after dragging to apply the crop, or click each corner in turn. The crop includes both selected pixels. You can also set both corners with **Enter**.
-2. Click **Workday preset** for an output exactly 1,000 px wide including the 4 px silver border and 1 px corner radius. The preset resizes proportionally, uses Lanczos when reducing the image, and exports without a drop shadow. Apply it before adding annotations to start with a 6 px stroke in the final image. PNG keeps the resampled pixels without lossy compression.
+2. Click **Desktop format** to crop or pad the screenshot to 16:9, retain its original width, and apply the team standard: a 1 px outside border in silver (#C0C0C0), with square corners and no shadow. The output uses Lanczos when reducing the image. Apply the format before adding annotations so the default 6 px stroke is sized for the final image. PNG keeps the resampled pixels without lossy compression.
 3. The default shape is a rounded rectangle. Use the **Shapes** icon menu to choose another shape. You can also add arrows, lines, freehand strokes, highlights, text, step numbers, and inserted images. Annotations start red with a 6 px stroke. Use the quick colors or the custom picker. After each new object, the editor returns to **Select and move**.
 4. Save as PNG, JPEG, WebP, PDF, or SVG. Resized screenshots receive automatic edge sharpening on export. Copy places a PNG on the clipboard. The SVG wraps the flattened screenshot in a single embedded image. PDF is a single page. All exports flatten the edits, and the original and undo history remain in memory during editing.
 
@@ -26,6 +26,13 @@ The **Properties** panel sits to the right of the canvas on larger screens. Clic
 **Smart Erase** fills a selection with colors sampled from the pixels immediately around it. Select the whole item and leave clean background at the edges. It works best on solid backgrounds and simple gradients. **Clone** copies the rectangle you drag over. The moving preview shows where the copy will land. Click to place it, then drag a corner or choose **Enlarge to 2×** to show detail. **Callout** adds an instruction label with an editable colored background.
 
 On the web, direct access to the clipboard depends on browser permissions. The editor also accepts the system paste shortcut and image files.
+
+
+## BYU Workday screenshot standards
+
+For desktop articles, use the testing tenant and capture only the steps needed for the task. Prefer a proxy with the common, alphabetized navigation categories. Use full-screen capture; keep scrollbars when they help show context. Remove personal information while preserving the layout: use Smart Erase for small areas and Blur sparingly when erasing would leave an unnatural gap. The **Desktop format** action applies the guide’s 16:9 crop or padding and 1 px silver border. Use red callouts (#F23C3C) with a 7 px outline, 2 px radius, and no shadow; center them over the target with even padding. Export high-quality PNG or copy the result into the article.
+
+The Notion guide currently marks **Mobile Screenshot** as under construction. The existing phone frame and responsive editor support mobile images, but the guide does not yet define capture dimensions or callout/border rules for mobile. Keep the source image intact and use the phone frame only when it helps communicate the device context; avoid applying the desktop preset to mobile captures.
 
 ## Development
 
