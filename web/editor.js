@@ -35,7 +35,7 @@ class CaptureEditor {
     this.onChange = onChange;
     this.requestText = requestText;
     this.report = report;
-    this.tool = 'rounded-rectangle';
+    this.tool = 'rectangle';
     this.lastShape = this.tool;
     this.selectedIds = new Set();
     this.colors = { regular: defaultRed, highlight: defaultRed };
@@ -165,9 +165,9 @@ class CaptureEditor {
     this.position = 0;
     this.zoom = 'fit';
     this.colors = { regular: defaultRed, highlight: defaultRed };
-    this.width = 6;
+    this.width = 7;
     this.filled = false;
-    this.lastShape = 'rounded-rectangle';
+    this.lastShape = 'rectangle';
     this.frameCache = null;
     this.resizeCache = {};
     this.phonePreviewCache = null;

@@ -418,10 +418,10 @@ function traceShape(context, tool, { x, y, width, height }) {
       context.ellipse(middleX, middleY, width / 2, height / 2, 0, 0, Math.PI * 2);
       break;
     case 'rectangle':
-      context.rect(x, y, width, height);
+      context.roundRect(x, y, width, height, Math.min(2, width / 4, height / 4));
       break;
     case 'rounded-rectangle':
-      context.roundRect(x, y, width, height, Math.min(2, width / 4, height / 4));
+      context.roundRect(x, y, width, height, Math.min(16, width / 4, height / 4));
       break;
     case 'triangle':
       context.moveTo(middleX, y);
