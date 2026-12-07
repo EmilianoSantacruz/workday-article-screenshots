@@ -40,6 +40,7 @@ class CaptureEditor {
     this.selectedIds = new Set();
     this.colors = { regular: defaultRed, highlight: defaultRed };
     this.width = 7;
+    this.radius = 2;
     this.filled = false;
     this.spotlightShape = 'rectangle';
     this.spotlightTone = -60;
@@ -166,6 +167,7 @@ class CaptureEditor {
     this.zoom = 'fit';
     this.colors = { regular: defaultRed, highlight: defaultRed };
     this.width = 7;
+    this.radius = 2;
     this.filled = false;
     this.lastShape = 'rectangle';
     this.frameCache = null;
@@ -286,6 +288,8 @@ class CaptureEditor {
       this.colors[this.tool === 'highlight' ? 'highlight' : 'regular'] = value;
     } else if (key === 'width') {
       this.width = value;
+    } else if (key === 'radius') {
+      this.radius = value;
     } else {
       this.filled = value;
     }
@@ -558,7 +562,7 @@ class CaptureEditor {
       return;
     }
 
-    const style = { color: this.colorFor(this.tool), width: this.width, filled: this.filled };
+    const style = { color: this.colorFor(this.tool), width: this.width, filled: this.filled, radius: this.radius };
     if (this.tool === 'text' || this.tool === 'callout') {
       const image = this.image;
       const initial = this.tool === 'callout'

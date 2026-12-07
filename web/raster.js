@@ -289,7 +289,7 @@ function hitsAnnotation(context, operation, point, tolerance) {
     || point.x > box.x + box.width + margin || point.y > box.y + box.height + margin) return false;
   if (shapeTools.has(tool) || tool === 'spotlight' || adjustableEffects.has(tool)) {
     const path = new Path2D();
-    traceShape(path, operation.shape || (shapeTools.has(tool) ? tool : 'rectangle'), box);
+    traceShape(path, operation.shape || (shapeTools.has(tool) ? tool : 'rectangle'), { ...box, radius: operation.radius });
     context.save();
     context.lineWidth = margin * 2;
     const hit = context.isPointInPath(path, point.x, point.y) || context.isPointInStroke(path, point.x, point.y);
@@ -394,11 +394,11 @@ function drawAnnotation(context, operation) {
     context.fillStyle = operation.overlayColor || (operation.tone < 0 ? '#000' : '#fff');
     context.beginPath();
     context.rect(0, 0, operation.imageSize.width, operation.imageSize.height);
-    traceShape(context, operation.shape, box);
+    traceShape(context, operation.shape, { ...box, radius: operation.radius });
     context.fill('evenodd');
   } else if (shapeTools.has(tool)) {
     context.beginPath();
-    traceShape(context, tool, box);
+    traceShape(context, tool, { ...box, radius: operation.radius });
     if (operation.filled) context.fill();
     else context.stroke();
   } else {
@@ -408,7 +408,7 @@ function drawAnnotation(context, operation) {
   context.restore();
 }
 
-function traceShape(context, tool, { x, y, width, height }) {
+function traceShape(context, tool, { x, y, width, height, radius = 2 }) {
   const middleX = x + width / 2;
   const middleY = y + height / 2;
   switch (tool) {
@@ -418,7 +418,7 @@ function traceShape(context, tool, { x, y, width, height }) {
       context.ellipse(middleX, middleY, width / 2, height / 2, 0, 0, Math.PI * 2);
       break;
     case 'rectangle':
-      context.roundRect(x, y, width, height, Math.min(2, width / 4, height / 4));
+      context.roundRect(x, y, width, height, Math.min(Math.max(0, radius), width / 4, height / 4));
       break;
     case 'rounded-rectangle':
       context.roundRect(x, y, width, height, Math.min(16, width / 4, height / 4));
