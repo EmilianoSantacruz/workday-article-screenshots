@@ -8,7 +8,6 @@ const toolHints = {
   ellipse: 'Drag to draw a circle. Hold Shift to draw an oval.',
   oval: 'Drag to draw an oval.',
   rectangle: 'Drag to draw a rectangle.',
-  'rounded-rectangle': 'Drag to draw a rounded rectangle.',
   triangle: 'Drag to draw a triangle.',
   diamond: 'Drag to draw a diamond.',
   pen: 'Drag to draw freehand.',

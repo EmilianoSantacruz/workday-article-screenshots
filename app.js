@@ -15,7 +15,6 @@ const icons = {
   ellipse: '<circle cx="12" cy="12" r="8"/>',
   oval: '<ellipse cx="12" cy="12" rx="9" ry="6"/>',
   rectangle: '<rect x="3" y="6" width="18" height="12"/>',
-  'rounded-rectangle': '<rect x="3" y="6" width="18" height="12" rx="3"/>',
   triangle: '<path d="M12 4 21 20H3Z"/>',
   diamond: '<path d="m12 3 9 9-9 9-9-9Z"/>',
   'insert-image': '<rect x="3" y="4" width="16" height="16" rx="2"/><path d="m3 17 5-5 4 4 3-3M16 7h6m-3-3v6"/><circle cx="8" cy="8.5" r="1"/>',
@@ -324,7 +323,7 @@ async function openFile(file) {
   const url = URL.createObjectURL(file);
   busy = true;
   try {
-    editor.load(await decodeImage(url), file.name || 'Pasted image', 'rounded-rectangle');
+    editor.load(await decodeImage(url), file.name || 'Pasted image', 'rectangle');
   } catch (error) {
     report(error);
   } finally {

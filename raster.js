@@ -1,7 +1,7 @@
 'use strict';
 
 const imageLimit = 16384;
-const shapeTools = new Set(['ellipse', 'oval', 'rectangle', 'rounded-rectangle', 'triangle', 'diamond']);
+const shapeTools = new Set(['ellipse', 'oval', 'rectangle', 'triangle', 'diamond']);
 const styledTools = new Set(['arrow', 'line', 'pen', 'text', 'step', 'highlight', ...shapeTools]);
 const regionEffects = new Set(['erase', 'pixelate', 'blur']);
 const adjustableEffects = new Set(['blur']);
@@ -419,9 +419,6 @@ function traceShape(context, tool, { x, y, width, height, radius = 2 }) {
       break;
     case 'rectangle':
       context.roundRect(x, y, width, height, Math.min(Math.max(0, radius), width / 4, height / 4));
-      break;
-    case 'rounded-rectangle':
-      context.roundRect(x, y, width, height, Math.min(16, width / 4, height / 4));
       break;
     case 'triangle':
       context.moveTo(middleX, y);
