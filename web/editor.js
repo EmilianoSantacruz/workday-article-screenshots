@@ -25,6 +25,7 @@ const toolHints = {
 const imageSizeError = 'Use up to 36 megapixels, with a maximum of 16,384 pixels on either side.';
 const desktopBorder = Object.freeze({ thickness: 1, color: '#c0c0c0', radius: 0 });
 const defaultRed = '#f23c3c';
+const defaultRectangleWidth = 6;
 const loupeScales = [3, 5, 7, 9, 11, 15, 21, 31, 41];
 
 class CaptureEditor {
@@ -38,7 +39,8 @@ class CaptureEditor {
     this.lastShape = this.tool;
     this.selectedIds = new Set();
     this.colors = { regular: defaultRed, highlight: defaultRed };
-    this.width = 7;
+    this.regularWidth = 7;
+    this.rectangleWidth = defaultRectangleWidth;
     this.radius = 2;
     this.filled = false;
     this.spotlightShape = 'rectangle';
@@ -145,6 +147,7 @@ class CaptureEditor {
   }
 
   colorFor(tool) { return this.colors[tool === 'highlight' ? 'highlight' : 'regular']; }
+  get width() { return this.tool === 'rectangle' ? this.rectangleWidth : this.regularWidth; }
   get hint() {
     if (this.selectedIds.size > 1) return 'Drag a selected object to move everything together.';
     if (this.selected) return 'Drag to move. Drag a handle to resize.';
@@ -165,7 +168,8 @@ class CaptureEditor {
     this.position = 0;
     this.zoom = 'fit';
     this.colors = { regular: defaultRed, highlight: defaultRed };
-    this.width = 7;
+    this.regularWidth = 7;
+    this.rectangleWidth = defaultRectangleWidth;
     this.radius = 2;
     this.filled = false;
     this.lastShape = 'rectangle';
@@ -286,7 +290,8 @@ class CaptureEditor {
     } else if (key === 'color') {
       this.colors[this.tool === 'highlight' ? 'highlight' : 'regular'] = value;
     } else if (key === 'width') {
-      this.width = value;
+      if (this.tool === 'rectangle') this.rectangleWidth = value;
+      else this.regularWidth = value;
     } else if (key === 'radius') {
       this.radius = value;
     } else {
